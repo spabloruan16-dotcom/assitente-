@@ -4295,7 +4295,7 @@ function extractWhatsappUrlFromShop(shopObj) {
   if (digits.length < 12) return '';
   var shopName = shopObj.name || 'a loja';
   var text = encodeURIComponent('Olá! Vim pelo PedeIA e gostaria de atendimento com ' + shopName + '.');
-  return 'https://wa.me' + digits + '?text=' + text;
+  return 'https://wa.me/' + digits + '?text=' + text;
 }
 
 // 1. Injeta o campo WhatsApp em "Minha Propriedade / Minha Loja" e salva direto via API
