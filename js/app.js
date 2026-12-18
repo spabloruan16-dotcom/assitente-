@@ -4278,3 +4278,5 @@ hEl('p', { text: 'Diária: ' + money(stay.price) + ' · Capacidade: até ' + Num
 ]));
 modal.appendChild(form);
 }
+/* Desativa o painel de exclusão de dados em todas as contas */
+bindDataDeletionRequest = function () {};
