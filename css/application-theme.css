@@ -2587,3 +2587,86 @@ html, body, #app, .shell {
   padding-top: 6px;
   font-size: 15px;
 }
+/* =========================================================
+   BARRA DE BUSCA DE HOSPEDAGEM (CHECK-IN / CHECK-OUT)
+========================================================= */
+.hotel-search-bar {
+  max-width: 1120px;
+  margin: -22px auto 24px;
+  padding: 16px 20px;
+  background: #ffffff;
+  border: 1px solid #e2e8e1;
+  border-radius: 18px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr)) auto;
+  gap: 14px;
+  align-items: end;
+  position: relative;
+  z-index: 15;
+}
+
+.hotel-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hotel-search-field label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.hotel-search-field input,
+.hotel-search-field select {
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  background: #f8fafc;
+}
+
+.hotel-search-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hotel-avail-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hotel-period-total {
+  font-size: 12px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+@media (max-width: 860px) {
+  .hotel-search-bar {
+    grid-template-columns: 1fr 1fr;
+    margin: 12px 16px 20px;
+  }
+  .hotel-search-actions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 520px) {
+  .hotel-search-bar {
+    grid-template-columns: 1fr;
+  }
+}
