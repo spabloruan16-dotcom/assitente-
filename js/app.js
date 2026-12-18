@@ -3554,50 +3554,50 @@ document.addEventListener('click', (event) => {
   }
 });
 /* =========================================================
-   MÓDULO HOTELARIA & HOSPEDAGEM COM BLOQUEIO DE DATAS - PEDEIA
+   MÓDULO HOTELARIA & HOSPEDAGEM (100% DOM PURO) - PEDEIA
 ========================================================= */
 
 function isHotelShop() {
-  return String(state.shop?.type || '').toLowerCase().includes('hotelaria');
+  return String(state.shop && state.shop.type || '').toLowerCase().indexOf('hotelaria') !== -1;
 }
 
 function getHotelNights(checkin, checkout) {
-  const d1 = Date.parse(checkin);
-  const d2 = Date.parse(checkout);
+  var d1 = Date.parse(checkin);
+  var d2 = Date.parse(checkout);
   if (!Number.isFinite(d1) || !Number.isFinite(d2) || d2 <= d1) return 1;
   return Math.max(1, Math.round((d2 - d1) / 86400000));
 }
 
 function datesOverlap(startA, endA, startB, endB) {
-  const a1 = Date.parse(startA);
-  const a2 = Date.parse(endA);
-  const b1 = Date.parse(startB);
-  const b2 = Date.parse(endB);
-  if (![a1, a2, b1, b2].every(Number.isFinite)) return false;
+  var a1 = Date.parse(startA);
+  var a2 = Date.parse(endA);
+  var b1 = Date.parse(startB);
+  var b2 = Date.parse(endB);
+  if (!Number.isFinite(a1) || !Number.isFinite(a2) || !Number.isFinite(b1) || !Number.isFinite(b2)) return false;
   return a1 < b2 && a2 > b1;
 }
 
 function getStayBlockedRanges(stay) {
-  const ranges = [];
+  var ranges = [];
   if (Array.isArray(stay.blockedDates)) {
-    stay.blockedDates.forEach(b => {
+    stay.blockedDates.forEach(function (b) {
       if (b.start && b.end) ranges.push({ start: b.start, end: b.end, reason: b.reason || 'Bloqueado' });
     });
   }
-  (state.orders || []).forEach(order => {
-    const status = String(order.status || '').toLowerCase();
-    if (status.includes('cancelad')) return;
-    const hasStay = (order.items || []).some(it =>
-      String(it.id) === String(stay.id) ||
-      String(it.produto_id) === String(stay.id) ||
-      String(it.name || '').startsWith(stay.name)
-    );
+  (state.orders || []).forEach(function (order) {
+    var status = String(order.status || '').toLowerCase();
+    if (status.indexOf('cancelad') !== -1) return;
+    var hasStay = (order.items || []).some(function (it) {
+      return String(it.id) === String(stay.id) ||
+        String(it.produto_id) === String(stay.id) ||
+        String(it.name || '').indexOf(stay.name) === 0;
+    });
     if (!hasStay) return;
     if (order.checkin && order.checkout) {
       ranges.push({ start: order.checkin, end: order.checkout, reason: 'Reservado' });
     } else {
-      const text = `${order.address || ''} ${order.notes || ''} ${(order.items || []).map(i => i.description || i.notes || '').join(' ')}`;
-      const match = text.match(/Check-in:\s*(\d{4}-\d{2}-\d{2})\s*\|\s*Check-out:\s*(\d{4}-\d{2}-\d{2})/i);
+      var text = (order.address || '') + ' ' + (order.notes || '') + ' ' + (order.items || []).map(function (i) { return i.description || i.notes || ''; }).join(' ');
+      var match = text.match(/Check-in:\s*(\d{4}-\d{2}-\d{2})\s*\|\s*Check-out:\s*(\d{4}-\d{2}-\d{2})/i);
       if (match) ranges.push({ start: match[1], end: match[2], reason: 'Reservado' });
     }
   });
@@ -3606,193 +3606,249 @@ function getStayBlockedRanges(stay) {
 
 function isStayAvailableForDates(stay, checkin, checkout) {
   if (stay.available === false) return false;
-  return !getStayBlockedRanges(stay).some(range => datesOverlap(checkin, checkout, range.start, range.end));
+  return !getStayBlockedRanges(stay).some(function (range) {
+    return datesOverlap(checkin, checkout, range.start, range.end);
+  });
 }
 
-const _originalMerchantPanel = merchantPanel;
+function hEl(tag, attrs, children) {
+  var node = document.createElement(tag);
+  if (attrs) {
+    Object.keys(attrs).forEach(function (k) {
+      if (k === 'className') node.className = attrs[k];
+      else if (k === 'text') node.textContent = attrs[k];
+      else if (k === 'style') node.style.cssText = attrs[k];
+      else if (k.indexOf('on') === 0 && typeof attrs[k] === 'function') node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+      else if (attrs[k] !== false && attrs[k] !== null && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? '' : String(attrs[k]));
+    });
+  }
+  if (children) {
+    (Array.isArray(children) ? children : [children]).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      node.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+    });
+  }
+  return node;
+}
+
+var _originalMerchantPanel = merchantPanel;
 merchantPanel = function () {
   _originalMerchantPanel();
   if (!isHotelShop()) return;
 
-  const sideNav = document.querySelector('#merchant-navigation');
+  var sideNav = document.querySelector('#merchant-navigation');
   if (sideNav && !sideNav.querySelector('[data-view="stays"]')) {
-    const firstBtn = sideNav.querySelector('button');
-    const staysBtn = document.createElement('button');
-    staysBtn.className = state.view === 'stays' ? 'active' : '';
-    staysBtn.dataset.view = 'stays';
-    staysBtn.innerHTML = `${navIcon('home')}Acomodações & Diárias`;
-    staysBtn.onclick = () => { state.view = 'stays'; renderSaved(); };
+    var firstBtn = sideNav.querySelector('button');
+    var staysBtn = hEl('button', {
+      className: state.view === 'stays' ? 'active' : '',
+      'data-view': 'stays',
+      onClick: function () { state.view = 'stays'; renderSaved(); }
+    }, ['🏨 Acomodações & Diárias']);
     sideNav.insertBefore(staysBtn, firstBtn);
   }
 
-  sideNav?.querySelectorAll('button').forEach((btn) => {
-    const v = btn.dataset.view;
-    if (v === 'orders') btn.innerHTML = `${navIcon('orders')}Reservas${activeOrders().length ? `<b class="nav-badge">${activeOrders().length}</b>` : ''}`;
-    if (v === 'couriers' || v === 'courierMap' || v === 'menu') btn.style.display = 'none';
-  });
+  if (sideNav) {
+    sideNav.querySelectorAll('button').forEach(function (btn) {
+      var v = btn.getAttribute('data-view');
+      if (v === 'orders') {
+        var cnt = activeOrders().length;
+        btn.textContent = '📅 Reservas' + (cnt ? ' (' + cnt + ')' : '');
+      }
+      if (v === 'couriers' || v === 'courierMap' || v === 'menu') btn.style.display = 'none';
+    });
+  }
 
   if (state.view === 'stays') {
-    const main = document.querySelector('.main-content');
-    const topbar = main?.querySelector('.topbar');
+    var main = document.querySelector('.main-content');
+    var topbar = main ? main.querySelector('.topbar') : null;
     if (main && topbar) {
       main.innerHTML = '';
       main.appendChild(topbar);
-      main.insertAdjacentHTML('beforeend', staysAdminView());
-      bindStaysAdmin();
+      main.appendChild(buildStaysAdminDOM());
     }
   }
 };
 
-function staysAdminView() {
-  const stays = state.products || [];
-  return `
-    <section class="page-intro">
-      <div>
-        <p class="eyebrow">GESTÃO DE HOSPEDAGEM & IMÓVEIS</p>
-        <h1>Acomodações e Diárias</h1>
-        <p class="intro-copy">Gerencie fotos, valores de diária, comodidades e bloqueios de calendário.</p>
-      </div>
-      <button class="primary-button" data-action="new-stay">+ Nova acomodação</button>
-    </section>
-    <section class="stats-grid">
-      <article class="stat-card warm"><span>Acomodações</span><strong>${stays.length}</strong><small>Total cadastrado</small></article>
-      <article class="stat-card"><span>Ativas</span><strong>${stays.filter(s => s.available !== false).length}</strong><small>Abertas no calendário</small></article>
-      <article class="stat-card"><span>Bloqueadas</span><strong>${stays.filter(s => s.available === false).length}</strong><small>Fechadas manualmente</small></article>
-      <article class="stat-card"><span>Reservas ativas</span><strong>${activeOrders().length}</strong><small>Check-ins e solicitações</small></article>
-    </section>
-    <section class="stays-admin-grid">
-      ${stays.length ? stays.map((stay) => {
-        const photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
-        const amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
-        const blockedList = getStayBlockedRanges(stay);
-        return `
-          <article class="panel stay-admin-card">
-            <div class="stay-admin-media">
-              ${photos[0] ? `<img src="${esc(photos[0])}" alt="${esc(stay.name)}">` : '<div class="stay-no-photo">Sem foto</div>'}
-              <span class="stay-status-badge ${stay.available !== false ? 'is-free' : 'is-busy'}">${stay.available !== false ? 'Ativa' : 'Pausada'}</span>
-              ${photos.length > 1 ? `<span class="stay-photo-count">📷 ${photos.length} fotos</span>` : ''}
-            </div>
-            <div class="stay-admin-body">
-              <div class="stay-admin-top">
-                <div><small class="eyebrow">${esc(stay.category || 'Suíte / Imóvel')}</small><h3>${esc(stay.name)}</h3></div>
-                <div class="stay-price-tag"><strong>${money(stay.price)}</strong><small>/ diária</small></div>
-              </div>
-              <p class="stay-desc">${esc(stay.description || '')}</p>
-              <div class="stay-specs">
-                <span>👤 Até ${Number(stay.guests || 2)} hóspedes</span>
-                <span>🛏️ ${Number(stay.beds || 1)} cama(s)</span>
-                <span>📅 ${blockedList.length} período(s) ocupado(s)</span>
-              </div>
-              ${amenities.length ? `<div class="stay-amenities">${amenities.map(a => `<span>${esc(a)}</span>`).join('')}</div>` : ''}
-              <div class="stay-admin-footer">
-                <label class="switch" title="Ativar ou pausar acomodação"><input type="checkbox" data-stay-toggle="${stay.id}" ${stay.available !== false ? 'checked' : ''}><span></span></label>
-                <div class="stay-admin-btns">
-                  <button class="secondary-button" data-edit-stay="${stay.id}">Editar / Datas</button>
-                  <button class="secondary-button" data-delete-stay="${stay.id}">Excluir</button>
-                </div>
-              </div>
-            </div>
-          </article>
-        `;
-      }).join('') : empty('Nenhuma acomodação cadastrada', 'Clique em "+ Nova acomodação" para adicionar quartos, suítes ou imóveis.')}
-    </section>
-  `;
-}
+function buildStaysAdminDOM() {
+  var stays = state.products || [];
+  var activeCount = stays.filter(function (s) { return s.available !== false; }).length;
+  var pausedCount = stays.filter(function (s) { return s.available === false; }).length;
 
-function bindStaysAdmin() {
-  document.querySelector('[data-action="new-stay"]')?.addEventListener('click', () => stayDialog());
-  document.querySelectorAll('[data-edit-stay]').forEach(btn => btn.onclick = () => stayDialog(btn.dataset.editStay));
-  document.querySelectorAll('[data-delete-stay]').forEach(btn => btn.onclick = () => {
-    if (!confirm('Remover esta acomodação?')) return;
-    state.products = state.products.filter(p => String(p.id) !== String(btn.dataset.deleteStay));
-    renderSaved();
-  });
-  document.querySelectorAll('[data-stay-toggle]').forEach(input => input.onchange = () => {
-    const stay = state.products.find(p => String(p.id) === String(input.dataset.stayToggle));
-    if (stay) { stay.available = input.checked; renderSaved(); }
-  });
+  var intro = hEl('section', { className: 'page-intro' }, [
+    hEl('div', null, [
+      hEl('p', { className: 'eyebrow', text: 'GESTÃO DE HOSPEDAGEM & IMÓVEIS' }),
+      hEl('h1', { text: 'Acomodações e Diárias' }),
+      hEl('p', { className: 'intro-copy', text: 'Gerencie fotos, valores de diária, comodidades e bloqueios de calendário.' })
+    ]),
+    hEl('button', { className: 'primary-button', text: '+ Nova acomodação', onClick: function () { stayDialog(); } })
+  ]);
+
+  var stats = hEl('section', { className: 'stats-grid' }, [
+    hEl('article', { className: 'stat-card warm' }, [hEl('span', { text: 'Acomodações' }), hEl('strong', { text: stays.length }), hEl('small', { text: 'Total cadastrado' })]),
+    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Ativas' }), hEl('strong', { text: activeCount }), hEl('small', { text: 'Abertas no calendário' })]),
+    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Bloqueadas' }), hEl('strong', { text: pausedCount }), hEl('small', { text: 'Fechadas manualmente' })]),
+    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Reservas ativas' }), hEl('strong', { text: activeOrders().length }), hEl('small', { text: 'Check-ins e solicitações' })])
+  ]);
+
+  var grid = hEl('section', { className: 'stays-admin-grid' });
+  if (!stays.length) {
+    grid.innerHTML = empty('Nenhuma acomodação cadastrada', 'Clique em "+ Nova acomodação" para adicionar quartos, suítes ou imóveis.');
+  } else {
+    stays.forEach(function (stay) {
+      var photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
+      var amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
+      var blockedList = getStayBlockedRanges(stay);
+      var isFree = stay.available !== false;
+
+      var toggleInput = hEl('input', {
+        type: 'checkbox',
+        checked: isFree,
+        onChange: function () { stay.available = toggleInput.checked; renderSaved(); }
+      });
+
+      var card = hEl('article', { className: 'panel stay-admin-card' }, [
+        hEl('div', { className: 'stay-admin-media' }, [
+          photos[0] ? hEl('img', { src: photos[0], alt: stay.name }) : hEl('div', { className: 'stay-no-photo', text: 'Sem foto' }),
+          hEl('span', { className: 'stay-status-badge ' + (isFree ? 'is-free' : 'is-busy'), text: isFree ? 'Ativa' : 'Pausada' }),
+          photos.length > 1 ? hEl('span', { className: 'stay-photo-count', text: '📷 ' + photos.length + ' fotos' }) : null
+        ]),
+        hEl('div', { className: 'stay-admin-body' }, [
+          hEl('div', { className: 'stay-admin-top' }, [
+            hEl('div', null, [
+              hEl('small', { className: 'eyebrow', text: stay.category || 'Suíte / Imóvel' }),
+              hEl('h3', { text: stay.name })
+            ]),
+            hEl('div', { className: 'stay-price-tag' }, [
+              hEl('strong', { text: money(stay.price) }),
+              hEl('small', { text: '/ diária' })
+            ])
+          ]),
+          hEl('p', { className: 'stay-desc', text: stay.description || '' }),
+          hEl('div', { className: 'stay-specs' }, [
+            hEl('span', { text: '👤 Até ' + Number(stay.guests || 2) + ' hóspedes' }),
+            hEl('span', { text: '🛏️ ' + Number(stay.beds || 1) + ' cama(s)' }),
+            hEl('span', { text: '📅 ' + blockedList.length + ' período(s) ocupado(s)' })
+          ]),
+          amenities.length ? hEl('div', { className: 'stay-amenities' }, amenities.map(function (a) { return hEl('span', { text: a }); })) : null,
+          hEl('div', { className: 'stay-admin-footer' }, [
+            hEl('label', { className: 'switch', title: 'Ativar ou pausar' }, [toggleInput, hEl('span')]),
+            hEl('div', { className: 'stay-admin-btns' }, [
+              hEl('button', { className: 'secondary-button', text: 'Editar / Datas', onClick: function () { stayDialog(stay.id); } }),
+              hEl('button', {
+                className: 'secondary-button',
+                text: 'Excluir',
+                onClick: function () {
+                  if (!confirm('Remover esta acomodação?')) return;
+                  state.products = state.products.filter(function (p) { return String(p.id) !== String(stay.id); });
+                  renderSaved();
+                }
+              })
+            ])
+          ])
+        ])
+      ]);
+      grid.appendChild(card);
+    });
+  }
+
+  return hEl('div', null, [intro, stats, grid]);
 }
 
 function stayDialog(id) {
-  const stay = state.products.find(p => String(p.id) === String(id));
-  let currentPhotos = Array.isArray(stay?.photos) ? [...stay.photos] : (stay?.photo ? [stay.photo] : []);
-  let manualBlocks = Array.isArray(stay?.blockedDates) ? [...stay.blockedDates] : [];
-  const allAmenities = ['Wi-Fi', 'Ar-condicionado', 'Café da manhã', 'Estacionamento', 'Piscina', 'TV Smart', 'Frigobar', 'Cozinha equipada', 'Varanda', 'Pet friendly'];
-  const selectedAmenities = new Set(stay?.amenities || []);
+  var stay = state.products.find(function (p) { return String(p.id) === String(id); });
+  var currentPhotos = Array.isArray(stay && stay.photos) ? stay.photos.slice() : (stay && stay.photo ? [stay.photo] : []);
+  var manualBlocks = Array.isArray(stay && stay.blockedDates) ? stay.blockedDates.slice() : [];
+  var allAmenities = ['Wi-Fi', 'Ar-condicionado', 'Café da manhã', 'Estacionamento', 'Piscina', 'TV Smart', 'Frigobar', 'Cozinha equipada', 'Varanda', 'Pet friendly'];
+  var selectedAmenities = new Set((stay && stay.amenities) || []);
+  var categoriesList = ['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'];
 
-  showDialog(`
-    <div class="dialog-head">
-      <span class="category-icon">🏨</span>
-      <h2>${stay ? 'Editar acomodação' : 'Nova acomodação / imóvel'}</h2>
-      <p>Configure fotos, diária, comodidades e datas bloqueadas.</p>
-    </div>
-    <form id="stay-form" class="dialog-form">
-      <label>Título da acomodação / imóvel<input name="name" required value="${esc(stay?.name || '')}" placeholder="Ex.: Suíte Master Vista Mar"></label>
-      <div class="form-grid">
-        <label>Categoria / Tipo<select name="category">${['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'].map(c => `<option ${stay?.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-        <label>Valor da diária (R$)<input name="price" type="number" min="1" step="0.01" required value="${stay?.price || ''}" placeholder="Ex.: 250.00"></label>
-        <label>Capacidade (hóspedes)<input name="guests" type="number" min="1" max="30" value="${Number(stay?.guests || 2)}"></label>
-        <label>Camas / Quartos<input name="beds" type="number" min="1" max="20" value="${Number(stay?.beds || 1)}"></label>
-        <label>Taxa de limpeza (R$)<input name="cleaningFee" type="number" min="0" step="0.01" value="${Number(stay?.cleaningFee || 0)}"></label>
-        <label>Status geral<select name="available"><option value="true" ${stay?.available !== false ? 'selected' : ''}>Disponível</option><option value="false" ${stay?.available === false ? 'selected' : ''}>Pausada</option></select></label>
-      </div>
-Fotos da acomodação (selecione uma ou várias)
-Descrição completa${esc(stay?.description || '')}
-Comodidades incluídas
-${allAmenities.map(item => <label class="category-check"><input type="checkbox" name="amenities" value="${esc(item)}" ${selectedAmenities.has(item) ? 'checked' : ''}><span>${esc(item)}</span></label>).join('')}
-Bloquear datas manualmente
-De (Check-in)
-Até (Check-out)
-+ Adicionar bloqueio de data
-
-
-Salvar acomodação
-
-`);
-const renderBlocks = () => {
-const box = document.querySelector('#stay-blocks-list');
-if (!box) return;
-box.innerHTML = manualBlocks.map((b, i) => <div class="stay-block-item"><span>📅 ${esc(b.start)} até ${esc(b.end)}</span><button type="button" data-del-block="${i}">Remover</button></div>).join('');
-box.querySelectorAll('[data-del-block]').forEach(btn => btn.onclick = () => { manualBlocks.splice(Number(btn.dataset.delBlock), 1); renderBlocks(); });
-};
-renderBlocks();
-document.querySelector('#add-block-btn')?.addEventListener('click', () => {
-const s = document.querySelector('#block-start')?.value;
-const e = document.querySelector('#block-end')?.value;
-if (!s || !e || Date.parse(e) <= Date.parse(s)) { notify('Escolha uma data final maior que a inicial.'); return; }
-manualBlocks.push({ start: s, end: e, reason: 'Bloqueio manual' });
-renderBlocks();
+  showDialog('');
+  var modal = document.querySelector('.dialog-modal');
+  if (!modal) return;
+var nameInput = hEl('input', { name: 'name', required: true, value: stay ? stay.name : '', placeholder: 'Ex.: Suíte Master Vista Mar' });
+var catSelect = hEl('select', { name: 'category' }, categoriesList.map(function (c) {
+return hEl('option', { value: c, selected: stay && stay.category === c, text: c });
+}));
+var priceInput = hEl('input', { name: 'price', type: 'number', min: '1', step: '0.01', required: true, value: stay ? stay.price : '', placeholder: '250.00' });
+var guestsInput = hEl('input', { name: 'guests', type: 'number', min: '1', max: '30', value: Number(stay && stay.guests || 2) });
+var bedsInput = hEl('input', { name: 'beds', type: 'number', min: '1', max: '20', value: Number(stay && stay.beds || 1) });
+var cleanInput = hEl('input', { name: 'cleaningFee', type: 'number', min: '0', step: '0.01', value: Number(stay && stay.cleaningFee || 0) });
+var availSelect = hEl('select', { name: 'available' }, [
+hEl('option', { value: 'true', selected: !stay || stay.available !== false, text: 'Disponível' }),
+hEl('option', { value: 'false', selected: stay && stay.available === false, text: 'Pausada' })
+]);
+var descArea = hEl('textarea', { name: 'description', rows: '3', required: true }, [stay ? stay.description : '']);
+var thumbsBox = hEl('div', { className: 'stay-photos-preview' });
+function renderPhotoThumbs() {
+thumbsBox.innerHTML = '';
+currentPhotos.forEach(function (src, idx) {
+thumbsBox.appendChild(hEl('div', { className: 'stay-thumb' }, [
+hEl('img', { src: src, alt: 'Foto' }),
+hEl('button', { type: 'button', text: '×', onClick: function () { currentPhotos.splice(idx, 1); renderPhotoThumbs(); } })
+]));
 });
-const renderPhotoThumbs = () => {
-const box = document.querySelector('#stay-photos-preview');
-if (!box) return;
-box.innerHTML = currentPhotos.map((src, idx) => <div class="stay-thumb"><img src="${esc(src)}" alt="Foto ${idx + 1}"><button type="button" data-remove-photo="${idx}">×</button></div>).join('');
-box.querySelectorAll('[data-remove-photo]').forEach(b => b.onclick = () => { currentPhotos.splice(Number(b.dataset.removePhoto), 1); renderPhotoThumbs(); });
-};
+}
 renderPhotoThumbs();
-document.querySelector('#stay-photos-input')?.addEventListener('change', (e) => {
-Array.from(e.target.files || []).slice(0, 8).forEach(file => {
+var photoInput = hEl('input', {
+type: 'file',
+accept: 'image/*',
+multiple: true,
+onChange: function (e) {
+Array.from(e.target.files || []).slice(0, 8).forEach(function (file) {
 if (file.size > 3 * 1024 * 1024) { notify('Cada foto deve ter no máximo 3 MB.'); return; }
-readImage(file, (base64) => { if (base64) { currentPhotos.push(base64); renderPhotoThumbs(); } });
+readImage(file, function (base64) { if (base64) { currentPhotos.push(base64); renderPhotoThumbs(); } });
 });
+}
 });
-document.querySelector('#stay-form').onsubmit = (e) => {
+var blocksBox = hEl('div', { className: 'stay-blocks-list' });
+function renderBlocks() {
+blocksBox.innerHTML = '';
+manualBlocks.forEach(function (b, i) {
+blocksBox.appendChild(hEl('div', { className: 'stay-block-item' }, [
+hEl('span', { text: '📅 ' + b.start + ' até ' + b.end }),
+hEl('button', { type: 'button', text: 'Remover', onClick: function () { manualBlocks.splice(i, 1); renderBlocks(); } })
+]));
+});
+}
+renderBlocks();
+var blockStart = hEl('input', { type: 'date' });
+var blockEnd = hEl('input', { type: 'date' });
+var addBlockBtn = hEl('button', {
+type: 'button',
+className: 'secondary-button',
+text: '+ Adicionar bloqueio de data',
+onClick: function () {
+if (!blockStart.value || !blockEnd.value || Date.parse(blockEnd.value) <= Date.parse(blockStart.value)) {
+notify('Escolha uma data final maior que a inicial.');
+return;
+}
+manualBlocks.push({ start: blockStart.value, end: blockEnd.value, reason: 'Bloqueio manual' });
+renderBlocks();
+}
+});
+var amenityChecks = allAmenities.map(function (item) {
+var cb = hEl('input', { type: 'checkbox', name: 'amenities', value: item, checked: selectedAmenities.has(item) });
+return hEl('label', { className: 'category-check' }, [cb, hEl('span', { text: item })]);
+});
+var form = hEl('form', {
+className: 'dialog-form',
+onSubmit: function (e) {
 e.preventDefault();
-const fd = new FormData(e.currentTarget);
-const cat = String(fd.get('category') || 'Acomodação');
-if (!state.categories.includes(cat)) state.categories.push(cat);
-const next = {
-id: stay?.id || Date.now(),
-name: String(fd.get('name') || '').trim(),
+var cat = catSelect.value || 'Acomodação';
+if (state.categories.indexOf(cat) === -1) state.categories.push(cat);
+var checkedAmenities = Array.from(form.querySelectorAll('input[name="amenities"]:checked')).map(function (el) { return el.value; });
+var next = {
+id: stay ? stay.id : Date.now(),
+name: nameInput.value.trim(),
 category: cat,
 categories: [cat],
-price: Math.max(1, Number(fd.get('price') || 0)),
-guests: Math.max(1, Number(fd.get('guests') || 2)),
-beds: Math.max(1, Number(fd.get('beds') || 1)),
-cleaningFee: Math.max(0, Number(fd.get('cleaningFee') || 0)),
-available: fd.get('available') === 'true',
-description: String(fd.get('description') || '').trim(),
-amenities: fd.getAll('amenities').map(String),
+price: Math.max(1, Number(priceInput.value || 0)),
+guests: Math.max(1, Number(guestsInput.value || 2)),
+beds: Math.max(1, Number(bedsInput.value || 1)),
+cleaningFee: Math.max(0, Number(cleanInput.value || 0)),
+available: availSelect.value === 'true',
+description: descArea.value.trim(),
+amenities: checkedAmenities,
 blockedDates: manualBlocks,
 photos: currentPhotos,
 photo: currentPhotos[0] || ''
@@ -3802,162 +3858,225 @@ else state.products.push(next);
 closeDialog();
 renderSaved();
 notify('Acomodação salva com sucesso!');
-};
 }
-let hotelSearch = {
+}, [
+hEl('label', null, ['Título da acomodação / imóvel', nameInput]),
+hEl('div', { className: 'form-grid' }, [
+hEl('label', null, ['Categoria / Tipo', catSelect]),
+hEl('label', null, ['Valor da diária (R$)', priceInput]),
+hEl('label', null, ['Capacidade (hóspedes)', guestsInput]),
+hEl('label', null, ['Camas / Quartos', bedsInput]),
+hEl('label', null, ['Taxa de limpeza (R$)', cleanInput]),
+hEl('label', null, ['Status geral', availSelect])
+]),
+hEl('label', null, ['Fotos da acomodação (selecione uma ou várias)', photoInput]),
+thumbsBox,
+hEl('label', null, ['Descrição completa', descArea]),
+hEl('fieldset', { className: 'category-check-grid' }, [hEl('legend', { text: 'Comodidades incluídas' })].concat(amenityChecks)),
+hEl('fieldset', { className: 'category-check-grid' }, [
+hEl('legend', { text: 'Bloquear datas manualmente' }),
+hEl('div', { className: 'form-grid' }, [
+hEl('label', null, ['De (Check-in)', blockStart]),
+hEl('label', null, ['Até (Check-out)', blockEnd])
+]),
+addBlockBtn,
+blocksBox
+]),
+hEl('button', { type: 'submit', className: 'primary-button', text: 'Salvar acomodação' })
+]);
+modal.appendChild(hEl('div', { className: 'dialog-head' }, [
+hEl('span', { className: 'category-icon', text: '🏨' }),
+hEl('h2', { text: stay ? 'Editar acomodação' : 'Nova acomodação / imóvel' }),
+hEl('p', { text: 'Configure fotos, diária, comodidades e datas bloqueadas.' })
+]));
+modal.appendChild(form);
+}
+var hotelSearch = {
 checkin: new Date().toISOString().slice(0, 10),
 checkout: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
 guests: 2,
 onlyAvailable: false
 };
-const _originalCustomerShop = customerShop;
+var _originalCustomerShop = customerShop;
 customerShop = function () {
 if (!isHotelShop()) return _originalCustomerShop();
 if (shopSubscriptionBlocked()) return subscriptionPendingView();
 if (!state.shop) return missingShop();
-const nights = getHotelNights(hotelSearch.checkin, hotelSearch.checkout);
-const allStays = state.products || [];
-const filteredStays = allStays.filter((stay) => {
-const capacityOk = Number(stay.guests || 2) >= Number(hotelSearch.guests || 1);
-const freeOnDates = isStayAvailableForDates(stay, hotelSearch.checkin, hotelSearch.checkout);
+var nights = getHotelNights(hotelSearch.checkin, hotelSearch.checkout);
+var allStays = state.products || [];
+var filteredStays = allStays.filter(function (stay) {
+var capacityOk = Number(stay.guests || 2) >= Number(hotelSearch.guests || 1);
+var freeOnDates = isStayAvailableForDates(stay, hotelSearch.checkin, hotelSearch.checkout);
 return capacityOk && (!hotelSearch.onlyAvailable || freeOnDates);
 });
-app.innerHTML = `
-${brand()}
-
-💬 Falar com a recepção
-
-${state.shop.cover ? <div class="store-cover" style="background-image:linear-gradient(90deg,rgba(15,20,17,.76),rgba(15,20,17,.12)),url('${esc(state.shop.cover)}')"></div> : ''}
-${state.shop.photo ? <img class="store-photo" src="${esc(state.shop.photo)}" alt=""> : '🏨'}
-
-${state.shop.isOpen ? 'Reservas abertas' : 'Temporariamente fechado'}
-${esc(state.shop.name)}
-${esc(state.shop.description)}
-📍 ${esc([state.shop.addressCity, state.shop.addressState].filter(Boolean).join(' - ') || state.shop.type)}
-CHECK-IN (ENTRADA)
-CHECK-OUT (SAÍDA)
-HÓSPEDES
-${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => <option value="${n}" ${Number(hotelSearch.guests) === n ? 'selected' : ''}>${n} ${n === 1 ? 'hóspede' : 'hóspedes'}</option>).join('')}
-
-
-<input type="checkbox" id="hs-only-avail" ${hotelSearch.onlyAvailable ? 'checked' : ''}>Só disponíveis
-🔍 Buscar (nights {nights === 1 ? 'diária' : 'diárias'})
-Acomodações encontradas
-${filteredStays.length} opção(ões) para ${hotelSearch.guests} hóspede(s) · ${nights} diária(s)
-
-
-${filteredStays.length ? filteredStays.map((stay) => {
-const photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
-const amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
-const stayTotal = (Number(stay.price || 0) * nights) + Number(stay.cleaningFee || 0);
-const isFree = isStayAvailableForDates(stay, hotelSearch.checkin, hotelSearch.checkout);
-return <article class="hotel-card ${isFree ? '' : 'is-unavailable'}"> <div class="hotel-gallery"> ${photos[0] ?: '<div class="stay-no-photo">Sem foto</div>'} <span class="stay-status-badge ${isFree ? 'is-free' : 'is-busy'}">${isFree ? 'Disponível nas datas' : 'Ocupado nestas datas'}</span> ${photos.length > 1 ?${photos.map((p, idx) => <button type="button" data-swap-photo="${stay.id}" data-src="${esc(p)}"><img src="${esc(p)}" alt="Foto ${idx + 1}"></button>).join('')}` : ''}
-
-
-${esc(stay.category || 'Hospedagem')}
-${esc(stay.name)}
-👤 Até ${Number(stay.guests || 2)} hóspedes🛏️ ${Number(stay.beds || 1)} cama(s)
-${esc(stay.description || '')}
-${amenities.length ? <div class="stay-amenities">${amenities.map(a => ${esc(a)}).join('')}</div> : ''}
-
-
-${money(stay.price)} / diária
-Total (${nights} diária${nights > 1 ? 's' : ''}): ${money(stayTotal)}
-
-<button class="primary-button" data-book-stay="${stay.id}" ${!isFree ? 'disabled' : ''}>${isFree ? 'Reservar' : 'Indisponível'}
-
-
-
-; }).join('') : '<div class="customer-empty"><strong>Nenhuma acomodação livre encontrada para essas datas e hóspedes.</strong><small>Tente alterar as datas de Check-in/Check-out ou desmarcar "Só disponíveis".</small></div>'} </div> </main> </div> ;
-const syncSearch = () => {
-const ci = document.querySelector('#hs-checkin')?.value || hotelSearch.checkin;
-let co = document.querySelector('#hs-checkout')?.value || hotelSearch.checkout;
+var accent = /^#[0-9a-f]{6}$/i.test(state.shop.themeColor || '') ? state.shop.themeColor : '#b9362b';
+var todayStr = new Date().toISOString().slice(0, 10);
+app.innerHTML = '';
+var wrapper = hEl('div', { className: 'customer-app', style: '--store-accent:' + accent });
+var header = hEl('header', { className: 'customer-header' });
+header.innerHTML = brand();
+header.appendChild(hEl('div', { className: 'customer-header-actions' }, [
+hEl('button', { className: 'chat-shop-button', text: '💬 Falar com a recepção', onClick: customerChat })
+]));
+var hero = hEl('section', { className: 'store-hero', style: '--store-accent:' + accent }, [
+state.shop.cover ? hEl('div', { className: 'store-cover', style: "background-image:linear-gradient(90deg,rgba(15,20,17,.76),rgba(15,20,17,.12)),url('" + state.shop.cover + "')" }) : null,
+state.shop.photo ? hEl('img', { className: 'store-photo', src: state.shop.photo, alt: '' }) : hEl('div', { className: 'store-avatar-big', text: '🏨' }),
+hEl('div', { className: 'store-hero-copy' }, [
+hEl('span', { className: 'open-pill', text: state.shop.isOpen ? 'Reservas abertas' : 'Temporariamente fechado' }),
+hEl('h1', { text: state.shop.name }),
+hEl('p', { text: state.shop.description }),
+hEl('small', { text: '📍 ' + ([state.shop.addressCity, state.shop.addressState].filter(Boolean).join(' - ') || state.shop.type) })
+])
+]);
+var ciInput = hEl('input', { type: 'date', min: todayStr, value: hotelSearch.checkin });
+var coInput = hEl('input', { type: 'date', min: hotelSearch.checkin, value: hotelSearch.checkout });
+var guestsSel = hEl('select', null, [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(function (n) {
+return hEl('option', { value: n, selected: Number(hotelSearch.guests) === n, text: n + (n === 1 ? ' hóspede' : ' hóspedes') });
+}));
+var availCb = hEl('input', { type: 'checkbox', checked: hotelSearch.onlyAvailable });
+function syncSearch() {
+var ci = ciInput.value || hotelSearch.checkin;
+var co = coInput.value || hotelSearch.checkout;
 if (Date.parse(co) <= Date.parse(ci)) co = new Date(Date.parse(ci) + 86400000).toISOString().slice(0, 10);
-hotelSearch = {
-checkin: ci,
-checkout: co,
-guests: Number(document.querySelector('#hs-guests')?.value || 2),
-onlyAvailable: Boolean(document.querySelector('#hs-only-avail')?.checked)
-};
+hotelSearch = { checkin: ci, checkout: co, guests: Number(guestsSel.value || 2), onlyAvailable: availCb.checked };
 customerShop();
-};
-document.querySelector('#hs-checkin')?.addEventListener('change', syncSearch);
-document.querySelector('#hs-checkout')?.addEventListener('change', syncSearch);
-document.querySelector('#hs-guests')?.addEventListener('change', syncSearch);
-document.querySelector('#hs-only-avail')?.addEventListener('change', syncSearch);
-document.querySelector('#hs-search-btn')?.addEventListener('click', syncSearch);
-document.querySelectorAll('[data-swap-photo]').forEach(btn => btn.onclick = () => {
-const img = document.querySelector(#hotel-photo-${btn.dataset.swapPhoto});
-if (img) img.src = btn.dataset.src;
+}
+ciInput.addEventListener('change', syncSearch);
+coInput.addEventListener('change', syncSearch);
+guestsSel.addEventListener('change', syncSearch);
+availCb.addEventListener('change', syncSearch);
+var searchBar = hEl('section', { className: 'hotel-search-bar' }, [
+hEl('div', { className: 'hotel-search-field' }, [hEl('label', { text: 'CHECK-IN (ENTRADA)' }), ciInput]),
+hEl('div', { className: 'hotel-search-field' }, [hEl('label', { text: 'CHECK-OUT (SAÍDA)' }), coInput]),
+hEl('div', { className: 'hotel-search-field' }, [hEl('label', { text: 'HÓSPEDES' }), guestsSel]),
+hEl('div', { className: 'hotel-search-actions' }, [
+hEl('label', { className: 'hotel-avail-check' }, [availCb, hEl('span', { text: 'Só disponíveis' })]),
+hEl('button', { type: 'button', className: 'primary-button', text: '🔍 Buscar (' + nights + (nights === 1 ? ' diária' : ' diárias') + ')', onClick: syncSearch })
+])
+]);
+var cardsGrid = hEl('div', { className: 'hotel-cards-grid' });
+if (!filteredStays.length) {
+cardsGrid.appendChild(hEl('div', { className: 'customer-empty' }, [
+hEl('strong', { text: 'Nenhuma acomodação livre encontrada para essas datas e hóspedes.' }),
+hEl('small', { text: 'Tente alterar as datas de Check-in/Check-out ou desmarcar "Só disponíveis".' })
+]));
+} else {
+filteredStays.forEach(function (stay) {
+var photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
+var amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
+var stayTotal = (Number(stay.price || 0) * nights) + Number(stay.cleaningFee || 0);
+var isFree = isStayAvailableForDates(stay, hotelSearch.checkin, hotelSearch.checkout);
+var mainImg = photos[0] ? hEl('img', { className: 'hotel-main-photo', src: photos[0], alt: stay.name }) : hEl('div', { className: 'stay-no-photo', text: 'Sem foto' });
+var thumbs = photos.length > 1 ? hEl('div', { className: 'hotel-thumbs' }, photos.map(function (p) {
+return hEl('button', { type: 'button', onClick: function () { if (mainImg.tagName === 'IMG') mainImg.src = p; } }, [hEl('img', { src: p, alt: '' })]);
+})) : null;
+cardsGrid.appendChild(hEl('article', { className: 'hotel-card' + (isFree ? '' : ' is-unavailable') }, [
+hEl('div', { className: 'hotel-gallery' }, [
+mainImg,
+hEl('span', { className: 'stay-status-badge ' + (isFree ? 'is-free' : 'is-busy'), text: isFree ? 'Disponível nas datas' : 'Ocupado nestas datas' }),
+thumbs
+]),
+hEl('div', { className: 'hotel-card-body' }, [
+hEl('small', { className: 'eyebrow', text: stay.category || 'Hospedagem' }),
+hEl('h3', { text: stay.name }),
+hEl('div', { className: 'stay-specs' }, [
+hEl('span', { text: '👤 Até ' + Number(stay.guests || 2) + ' hóspedes' }),
+hEl('span', { text: '🛏️ ' + Number(stay.beds || 1) + ' cama(s)' })
+]),
+hEl('p', { className: 'stay-desc', text: stay.description || '' }),
+amenities.length ? hEl('div', { className: 'stay-amenities' }, amenities.map(function (a) { return hEl('span', { text: a }); })) : null,
+hEl('div', { className: 'hotel-card-footer' }, [
+hEl('div', { className: 'hotel-price' }, [
+hEl('strong', { text: money(stay.price) }),
+hEl('small', { text: ' / diária' }),
+hEl('div', { className: 'hotel-period-total', text: 'Total (' + nights + ' diária' + (nights > 1 ? 's' : '') + '): ' + money(stayTotal) })
+]),
+hEl('button', {
+className: 'primary-button',
+disabled: !isFree,
+text: isFree ? 'Reservar' : 'Indisponível',
+onClick: function () { bookStayDialog(stay.id); }
+})
+])
+])
+]));
 });
-document.querySelectorAll('[data-book-stay]').forEach(btn => btn.onclick = () => bookStayDialog(btn.dataset.bookStay));
-document.querySelectorAll('[data-action]').forEach(btn => btn.onclick = handleAction);
+}
+var mainContent = hEl('main', { className: 'customer-menu' }, [
+hEl('div', { className: 'category-heading' }, [
+hEl('h2', { text: 'Acomodações encontradas' }),
+hEl('span', { text: filteredStays.length + ' opção(ões) para ' + hotelSearch.guests + ' hóspede(s) · ' + nights + ' diária(s)' })
+]),
+cardsGrid
+]);
+wrapper.appendChild(header);
+wrapper.appendChild(hero);
+wrapper.appendChild(searchBar);
+wrapper.appendChild(mainContent);
+app.appendChild(wrapper);
 };
 function bookStayDialog(stayId) {
-const stay = state.products.find(p => String(p.id) === String(stayId));
+var stay = state.products.find(function (p) { return String(p.id) === String(stayId); });
 if (!stay) return;
-const cached = JSON.parse(localStorage.getItem(clientKey) || 'null') || {};
-const today = new Date().toISOString().slice(0, 10);
-showDialog(`
-
-📅
-Reservar: ${esc(stay.name)}
-Diária: \({money(stay.price)}</strong> · Capacidade: até \){Number(stay.guests || 2)} hóspede(s)
-Check-in (Entrada)
-Check-out (Saída)
-Quantidade de hóspedes
-⚠️ Estas datas já possuem reserva ou bloqueio. Escolha outro período.
-Seu nome completo
-Telefone / WhatsApp
-Forma de pagamentoPixCartão de créditoPagar no check-in
-Observações (opcional)
-Confirmar solicitação de reserva
-
-`);
-const form = document.querySelector('#book-stay-form');
-const calc = () => {
-const ci = form.elements.checkin.value;
-const co = form.elements.checkout.value;
-const nights = getHotelNights(ci, co);
-const cleaning = Number(stay.cleaningFee || 0);
-const total = (Number(stay.price) * nights) + cleaning;
-const isFree = Date.parse(co) > Date.parse(ci) && isStayAvailableForDates(stay, ci, co);
-const alertBox = document.querySelector('#stay-conflict-alert');
-const submitBtn = document.querySelector('#confirm-stay-btn');
-if (alertBox) alertBox.hidden = isFree;
-if (submitBtn) submitBtn.disabled = !isFree;
-document.querySelector('#stay-booking-summary').innerHTML = <div><span>${nights} diária(s) × ${money(stay.price)}</span><strong>${money(Number(stay.price) * nights)}</strong></div> ${cleaning > 0 ?Taxa de limpeza${money(cleaning)}: ''} <div class="total-row"><span>Total estimado</span><strong>${money(total)}</strong></div>;
-return { nights, total, isFree };
-};
-form.addEventListener('change', calc);
+var cached = JSON.parse(localStorage.getItem(clientKey) || 'null') || {};
+var today = new Date().toISOString().slice(0, 10);
+showDialog('');
+var modal = document.querySelector('.dialog-modal');
+if (!modal) return;
+var ciInput = hEl('input', { type: 'date', min: today, value: hotelSearch.checkin, required: true });
+var coInput = hEl('input', { type: 'date', min: hotelSearch.checkin, value: hotelSearch.checkout, required: true });
+var guestsInput = hEl('input', { type: 'number', min: '1', max: Number(stay.guests || 2), value: Math.min(Number(hotelSearch.guests || 2), Number(stay.guests || 2)), required: true });
+var conflictBox = hEl('div', { className: 'stay-conflict-alert', hidden: true, text: '⚠️ Estas datas já possuem reserva ou bloqueio. Escolha outro período.' });
+var summaryBox = hEl('div', { className: 'stay-booking-summary' });
+var nameInput = hEl('input', { required: true, value: cached.name || '', placeholder: 'Nome do titular da reserva' });
+var phoneInput = hEl('input', { type: 'tel', required: true, value: cached.phone || '', placeholder: '(00) 00000-0000' });
+var paySelect = hEl('select', null, ['Pix', 'Cartão de crédito', 'Pagar no check-in'].map(function (p) { return hEl('option', { value: p, text: p }); }));
+var notesArea = hEl('textarea', { rows: '2', placeholder: 'Horário previsto de chegada, pedidos especiais...' });
+var submitBtn = hEl('button', { type: 'submit', className: 'primary-button', text: 'Confirmar solicitação de reserva' });
+function calc() {
+var nights = getHotelNights(ciInput.value, coInput.value);
+var cleaning = Number(stay.cleaningFee || 0);
+var total = (Number(stay.price) * nights) + cleaning;
+var isFree = Date.parse(coInput.value) > Date.parse(ciInput.value) && isStayAvailableForDates(stay, ciInput.value, coInput.value);
+conflictBox.hidden = isFree;
+submitBtn.disabled = !isFree;
+summaryBox.innerHTML = '';
+summaryBox.appendChild(hEl('div', null, [hEl('span', { text: nights + ' diária(s) × ' + money(stay.price) }), hEl('strong', { text: money(Number(stay.price) * nights) })]));
+if (cleaning > 0) summaryBox.appendChild(hEl('div', null, [hEl('span', { text: 'Taxa de limpeza' }), hEl('strong', { text: money(cleaning) })]));
+summaryBox.appendChild(hEl('div', { className: 'total-row' }, [hEl('span', { text: 'Total estimado' }), hEl('strong', { text: money(total) })]));
+return { nights: nights, total: total, isFree: isFree };
+}
+ciInput.addEventListener('change', calc);
+coInput.addEventListener('change', calc);
 calc();
-form.onsubmit = async (e) => {
+var form = hEl('form', {
+className: 'dialog-form',
+onSubmit: async function (e) {
 e.preventDefault();
-const fd = new FormData(form);
-const { nights, total, isFree } = calc();
-if (!isFree) { notify('O período escolhido não está mais disponível.'); return; }
-const ci = String(fd.get('checkin'));
-const co = String(fd.get('checkout'));
-const customer = String(fd.get('customer') || '').trim();
-const phone = String(fd.get('phone') || '').trim();
-const periodDesc = Check-in: ${ci} | Check-out: ${co} (${nights} diária(s) · ${fd.get('guests')} hóspede(s));
+var resCalc = calc();
+if (!resCalc.isFree) { notify('O período escolhido não está mais disponível.'); return; }
+var ci = ciInput.value;
+var co = coInput.value;
+var customer = nameInput.value.trim();
+var phone = phoneInput.value.trim();
+var periodDesc = 'Check-in: ' + ci + ' | Check-out: ' + co + ' (' + resCalc.nights + ' diária(s) · ' + guestsInput.value + ' hóspede(s))';
 try {
-let createdOrder = {
-id: #${Date.now().toString().slice(-4)},
-customer,
-phone,
+var createdOrder = {
+id: '#' + Date.now().toString().slice(-4),
+customer: customer,
+phone: phone,
 address: periodDesc,
-payment: String(fd.get('payment') || 'Pix'),
+payment: paySelect.value || 'Pix',
 fulfillment: 'pickup',
 status: 'Aguardando',
-total,
+total: resCalc.total,
 checkin: ci,
 checkout: co,
-items: [{ id: stay.id, name: stay.name, description: periodDesc, quantity: 1, price: total }],
+items: [{ id: stay.id, name: stay.name, description: periodDesc, quantity: 1, price: resCalc.total }],
 createdAt: Date.now()
 };
 if (publicShop()) {
-const res = await fetch('/api/public-order', {
+var res = await fetch('/api/public-order', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({
@@ -3965,22 +4084,42 @@ loja: publicShop(),
 cliente: { nome: customer, telefone: phone },
 tipo_entrega: 'pickup',
 endereco: periodDesc,
-pagamento: String(fd.get('payment') || 'Pix'),
-observacoes: ${periodDesc} ${fd.get('notes') ? '· Obs: ' + fd.get('notes') : ''},
+pagamento: paySelect.value || 'Pix',
+observacoes: periodDesc + (notesArea.value.trim() ? ' · Obs: ' + notesArea.value.trim() : ''),
 itens: [{ produto_id: stay.id, quantidade: 1, observacao: periodDesc, personalizacoes: [] }]
 })
 });
-const result = await res.json();
+var result = await res.json();
 if (!res.ok) throw new Error(result.error || 'Não foi possível registrar a reserva.');
-if (result.pedido?.id) createdOrder.id = result.pedido.id;
+if (result.pedido && result.pedido.id) createdOrder.id = result.pedido.id;
 }
 state.orders.push(createdOrder);
-localStorage.setItem(clientKey, JSON.stringify({ name: customer, phone }));
+localStorage.setItem(clientKey, JSON.stringify({ name: customer, phone: phone }));
 closeDialog();
 customerShop();
 notify('Reserva enviada e datas bloqueadas com sucesso!');
 } catch (err) {
 notify(err.message);
 }
-};
+}
+}, [
+hEl('div', { className: 'form-grid' }, [
+hEl('label', null, ['Check-in (Entrada)', ciInput]),
+hEl('label', null, ['Check-out (Saída)', coInput]),
+hEl('label', null, ['Quantidade de hóspedes', guestsInput])
+]),
+conflictBox,
+summaryBox,
+hEl('label', null, ['Seu nome completo', nameInput]),
+hEl('label', null, ['Telefone / WhatsApp', phoneInput]),
+hEl('label', null, ['Forma de pagamento', paySelect]),
+hEl('label', null, ['Observações (opcional)', notesArea]),
+submitBtn
+]);
+modal.appendChild(hEl('div', { className: 'dialog-head' }, [
+hEl('span', { className: 'category-icon', text: '📅' }),
+hEl('h2', { text: 'Reservar: ' + stay.name }),
+hEl('p', { text: 'Diária: ' + money(stay.price) + ' · Capacidade: até ' + Number(stay.guests || 2) + ' hóspede(s)' })
+]));
+modal.appendChild(form);
 }
