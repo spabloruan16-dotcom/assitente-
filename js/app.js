@@ -864,7 +864,15 @@ function authView() {
           <label>E-mail<input name="email" type="email" required placeholder="voce@email.com"></label>
           <label>Senha<input name="password" type="password" minlength="6" required placeholder="Minimo de 6 caracteres"></label>
           <label>Nome do comercio<input name="shopName" required placeholder="Ex.: Brasa & Massa"></label>
-          <label>Tipo de comercio<select name="shopType"><option>Restaurante</option><option>Lanchonete</option><option>Hamburgueria</option><option>Pizzaria</option><option>Loja</option><option>Outro comercio</option></select></label>
+          <label>Tipo de comercio<select name="shopType">
+          <option>Restaurante</option>
+          <option>Lanchonete</option>
+          <option>Hamburgueria</option>
+          <option>Pizzaria</option>
+          <option>Hotelaria / Hospedagem</option>
+          <option>Loja</option>
+          <option>Outro comercio</option>
+          </select></label>
           <button class="primary-button auth-submit">Criar minha conta <b>-></b></button>
         </form>
 
@@ -3545,3 +3553,382 @@ document.addEventListener('click', (event) => {
     };
   }
 });
+/* =========================================================
+   MÓDULO HOTELARIA & HOSPEDAGEM - PEDEIA
+========================================================= */
+
+function isHotelShop() {
+  return String(state.shop?.type || '').toLowerCase().includes('hotelaria');
+}
+
+// Intercepta o render para adaptar menu, painel e vitrine quando for Hotelaria
+const _originalMerchantPanel = merchantPanel;
+merchantPanel = function () {
+  _originalMerchantPanel();
+  if (!isHotelShop()) return;
+
+  // 1. Insere a aba "Acomodações" no topo do menu lateral e adapta rótulos
+  const sideNav = document.querySelector('#merchant-navigation');
+  if (sideNav && !sideNav.querySelector('[data-view="stays"]')) {
+    const firstBtn = sideNav.querySelector('button');
+    const staysBtn = document.createElement('button');
+    staysBtn.className = state.view === 'stays' ? 'active' : '';
+    staysBtn.dataset.view = 'stays';
+    staysBtn.innerHTML = `${navIcon('home')}Acomodações & Diárias`;
+    staysBtn.onclick = () => { state.view = 'stays'; renderSaved(); };
+    sideNav.insertBefore(staysBtn, firstBtn);
+  }
+
+  // Renomeia "Pedidos" para "Reservas" e oculta "Entregadores / Localizar"
+  sideNav?.querySelectorAll('button').forEach((btn) => {
+    const v = btn.dataset.view;
+    if (v === 'orders') btn.innerHTML = `${navIcon('orders')}Reservas${activeOrders().length ? `<b class="nav-badge">${activeOrders().length}</b>` : ''}`;
+    if (v === 'couriers' || v === 'courierMap' || v === 'menu') btn.style.display = 'none';
+  });
+
+  // 2. Se estiver na aba 'stays' (ou abrindo painel pela primeira vez), renderiza a tela de Hotelaria
+  if (state.view === 'stays') {
+    const main = document.querySelector('.main-content');
+    const topbar = main?.querySelector('.topbar');
+    if (main && topbar) {
+      main.innerHTML = '';
+      main.appendChild(topbar);
+      main.insertAdjacentHTML('beforeend', staysAdminView());
+      bindStaysAdmin();
+    }
+  }
+};
+
+function staysAdminView() {
+  const stays = state.products || [];
+  return `
+    <section class="page-intro">
+      <div>
+        <p class="eyebrow">GESTÃO DE HOSPEDAGEM & IMÓVEIS</p>
+        <h1>Acomodações e Diárias</h1>
+        <p class="intro-copy">Cadastre quartos, suítes, chalés ou imóveis com fotos, comodidades, valores de diária e disponibilidade.</p>
+      </div>
+      <button class="primary-button" data-action="new-stay">+ Nova acomodação</button>
+    </section>
+
+    <section class="stats-grid">
+      <article class="stat-card warm"><span>Acomodações</span><strong>${stays.length}</strong><small>Total cadastrado</small></article>
+      <article class="stat-card"><span>Disponíveis</span><strong>${stays.filter(s => s.available).length}</strong><small>Prontas para reserva</small></article>
+      <article class="stat-card"><span>Ocupadas / Bloqueadas</span><strong>${stays.filter(s => !s.available).length}</strong><small>Indisponíveis no momento</small></article>
+      <article class="stat-card"><span>Reservas ativas</span><strong>${activeOrders().length}</strong><small>Check-ins e solicitações</small></article>
+    </section>
+
+    <section class="stays-admin-grid">
+      ${stays.length ? stays.map((stay) => {
+        const photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
+        const amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
+        return `
+          <article class="panel stay-admin-card">
+            <div class="stay-admin-media">
+              ${photos[0] ? `<img src="${esc(photos[0])}" alt="${esc(stay.name)}">` : '<div class="stay-no-photo">Sem foto</div>'}
+              <span class="stay-status-badge ${stay.available ? 'is-free' : 'is-busy'}">${stay.available ? 'Disponível' : 'Indisponível'}</span>
+              ${photos.length > 1 ? `<span class="stay-photo-count">📷 ${photos.length} fotos</span>` : ''}
+            </div>
+            <div class="stay-admin-body">
+              <div class="stay-admin-top">
+                <div>
+                  <small class="eyebrow">${esc(stay.category || 'Suíte / Imóvel')}</small>
+                  <h3>${esc(stay.name)}</h3>
+                </div>
+                <div class="stay-price-tag">
+                  <strong>${money(stay.price)}</strong>
+                  <small>/ diária</small>
+                </div>
+              </div>
+              <p class="stay-desc">${esc(stay.description || '')}</p>
+              <div class="stay-specs">
+                <span>👤 Até ${Number(stay.guests || 2)} hóspedes</span>
+                <span>🛏️ ${Number(stay.beds || 1)} cama(s)</span>
+                ${Number(stay.cleaningFee || 0) > 0 ? `<span>🧹 Taxa limpeza: ${money(stay.cleaningFee)}</span>` : ''}
+              </div>
+              ${amenities.length ? `<div class="stay-amenities">${amenities.map(a => `<span>${esc(a)}</span>`).join('')}</div>` : ''}
+              <div class="stay-admin-footer">
+                <label class="switch" title="Alternar disponibilidade">
+                  <input type="checkbox" data-stay-toggle="${stay.id}" ${stay.available ? 'checked' : ''}>
+                  <span></span>
+                </label>
+                <div class="stay-admin-btns">
+                  <button class="secondary-button" data-edit-stay="${stay.id}">Editar</button>
+                  <button class="secondary-button" data-delete-stay="${stay.id}">Excluir</button>
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('') : empty('Nenhuma acomodação cadastrada', 'Clique em "+ Nova acomodação" para adicionar quartos, suítes ou imóveis.')}
+    </section>
+  `;
+}
+
+function bindStaysAdmin() {
+  document.querySelector('[data-action="new-stay"]')?.addEventListener('click', () => stayDialog());
+  document.querySelectorAll('[data-edit-stay]').forEach(btn => btn.onclick = () => stayDialog(btn.dataset.editStay));
+  document.querySelectorAll('[data-delete-stay]').forEach(btn => btn.onclick = () => {
+    if (!confirm('Remover esta acomodação?')) return;
+    state.products = state.products.filter(p => String(p.id) !== String(btn.dataset.deleteStay));
+    renderSaved();
+  });
+  document.querySelectorAll('[data-stay-toggle]').forEach(input => input.onchange = () => {
+    const stay = state.products.find(p => String(p.id) === String(input.dataset.stayToggle));
+    if (stay) { stay.available = input.checked; renderSaved(); }
+  });
+}
+
+function stayDialog(id) {
+  const stay = state.products.find(p => String(p.id) === String(id));
+  let currentPhotos = Array.isArray(stay?.photos) ? [...stay.photos] : (stay?.photo ? [stay.photo] : []);
+  const allAmenities = ['Wi-Fi', 'Ar-condicionado', 'Café da manhã', 'Estacionamento', 'Piscina', 'TV Smart', 'Frigobar', 'Cozinha equipada', 'Varanda', 'Pet friendly'];
+  const selectedAmenities = new Set(stay?.amenities || []);
+
+  showDialog(`
+    <div class="dialog-head">
+      <span class="category-icon">🏨</span>
+      <h2>${stay ? 'Editar acomodação' : 'Nova acomodação / imóvel'}</h2>
+      <p>Adicione fotos, valor da diária, regras e comodidades.</p>
+    </div>
+    <form id="stay-form" class="dialog-form">
+      <label>Título da acomodação / imóvel
+        <input name="name" required value="${esc(stay?.name || '')}" placeholder="Ex.: Suíte Master Vista Mar ou Chalé da Serra">
+      </label>
+      <div class="form-grid">
+        <label>Categoria / Tipo
+          <select name="category">
+            ${['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'].map(c => `<option ${stay?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </label>
+        <label>Valor da diária (R$)
+          <input name="price" type="number" min="1" step="0.01" required value="${stay?.price || ''}" placeholder="Ex.: 250.00">
+        </label>
+        <label>Capacidade (hóspedes)
+          <input name="guests" type="number" min="1" max="30" value="${Number(stay?.guests || 2)}">
+        </label>
+        <label>Camas / Quartos
+          <input name="beds" type="number" min="1" max="20" value="${Number(stay?.beds || 1)}">
+        </label>
+        <label>Taxa de limpeza opcional (R$)
+          <input name="cleaningFee" type="number" min="0" step="0.01" value="${Number(stay?.cleaningFee || 0)}">
+        </label>
+        <label>Disponibilidade
+          <select name="available">
+            <option value="true" ${stay?.available !== false ? 'selected' : ''}>Disponível para reservas</option>
+            <option value="false" ${stay?.available === false ? 'selected' : ''}>Indisponível / Ocupado</option>
+          </select>
+        </label>
+      </div>
+
+      <label>Fotos da acomodação (selecione uma ou várias imagens)
+        <input type="file" accept="image/*" multiple id="stay-photos-input">
+      </label>
+      <div class="stay-photos-preview" id="stay-photos-preview"></div>
+
+      <label>Descrição completa
+        <textarea name="description" rows="3" required placeholder="Descreva o ambiente, vista, regras de check-in/check-out e diferenciais.">${esc(stay?.description || '')}</textarea>
+      </label>
+
+      <fieldset class="category-check-grid">
+        <legend>Comodidades incluídas</legend>
+        ${allAmenities.map(item => `
+          <label class="category-check">
+            <input type="checkbox" name="amenities" value="${esc(item)}" ${selectedAmenities.has(item) ? 'checked' : ''}>
+            <span>${esc(item)}</span>
+          </label>
+        `).join('')}
+      </fieldset>
+
+      <button class="primary-button" type="submit">Salvar acomodação</button>
+    </form>
+  `);
+
+  const renderPhotoThumbs = () => {
+    const box = document.querySelector('#stay-photos-preview');
+    if (!box) return;
+    box.innerHTML = currentPhotos.map((src, idx) => `
+      <div class="stay-thumb">
+        <img src="${esc(src)}" alt="Foto ${idx + 1}">
+        <button type="button" data-remove-photo="${idx}" title="Remover foto">×</button>
+      </div>
+    `).join('');
+    box.querySelectorAll('[data-remove-photo]').forEach(b => b.onclick = () => {
+currentPhotos.splice(Number(b.dataset.removePhoto), 1);
+renderPhotoThumbs();
+});
+};
+renderPhotoThumbs();
+document.querySelector('#stay-photos-input')?.addEventListener('change', (e) => {
+const files = Array.from(e.target.files || []).slice(0, 8);
+files.forEach(file => {
+if (file.size > 3 * 1024 * 1024) { notify('Cada foto deve ter no máximo 3 MB.'); return; }
+readImage(file, (base64) => {
+if (base64) { currentPhotos.push(base64); renderPhotoThumbs(); }
+});
+});
+});
+document.querySelector('#stay-form').onsubmit = (e) => {
+e.preventDefault();
+const fd = new FormData(e.currentTarget);
+const cat = String(fd.get('category') || 'Acomodação');
+if (!state.categories.includes(cat)) state.categories.push(cat);
+const next = {
+id: stay?.id || Date.now(),
+name: String(fd.get('name') || '').trim(),
+category: cat,
+categories: [cat],
+price: Math.max(1, Number(fd.get('price') || 0)),
+guests: Math.max(1, Number(fd.get('guests') || 2)),
+beds: Math.max(1, Number(fd.get('beds') || 1)),
+cleaningFee: Math.max(0, Number(fd.get('cleaningFee') || 0)),
+available: fd.get('available') === 'true',
+description: String(fd.get('description') || '').trim(),
+amenities: fd.getAll('amenities').map(String),
+photos: currentPhotos,
+photo: currentPhotos[0] || ''
+};
+if (stay) Object.assign(stay, next);
+else state.products.push(next);
+closeDialog();
+renderSaved();
+notify('Acomodação salva com sucesso!');
+};
+}
+// =========================================================
+// VITRINE PÚBLICA ESTILO ALUGUEL DE IMÓVEIS / HOTELARIA
+// =========================================================
+const _originalCustomerShop = customerShop;
+customerShop = function () {
+if (!isHotelShop()) return _originalCustomerShop();
+if (shopSubscriptionBlocked()) return subscriptionPendingView();
+if (!state.shop) return missingShop();
+const stays = state.products || [];
+app.innerHTML = `
+${brand()}
+
+💬 Falar com a recepção
+
+${state.shop.cover ? <div class="store-cover" style="background-image:linear-gradient(90deg,rgba(15,20,17,.76),rgba(15,20,17,.12)),url('${esc(state.shop.cover)}')"></div> : ''}
+${state.shop.photo ? <img class="store-photo" src="${esc(state.shop.photo)}" alt=""> : '🏨'}
+
+${state.shop.isOpen ? 'Reservas abertas' : 'Temporariamente fechado'}
+${esc(state.shop.name)}
+${esc(state.shop.description)}
+📍 ${esc([state.shop.addressCity, state.shop.addressState].filter(Boolean).join(' - ') || state.shop.type)}
+Acomodações disponíveis
+${stays.filter(s => s.available).length} opção(ões) livre(s)
+${stays.length ? stays.map((stay) => {
+const photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
+const amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
+return <article class="hotel-card ${stay.available ? '' : 'is-unavailable'}"> <div class="hotel-gallery"> ${photos[0] ?: '<div class="stay-no-photo">Sem foto</div>'} <span class="stay-status-badge ${stay.available ? 'is-free' : 'is-busy'}">${stay.available ? 'Disponível' : 'Indisponível'}</span> ${photos.length > 1 ?
+
+${photos.map((p, idx) => <button type="button" data-swap-photo="${stay.id}" data-src="${esc(p)}"><img src="${esc(p)}" alt="Foto ${idx + 1}"></button>).join('')}
+
+` : ''}
+
+
+${esc(stay.category || 'Hospedagem')}
+${esc(stay.name)}
+
+👤 Até ${Number(stay.guests || 2)} hóspedes
+🛏️ ${Number(stay.beds || 1)} cama(s)
+${esc(stay.description || '')}
+${amenities.length ? <div class="stay-amenities">${amenities.map(a => ${esc(a)}).join('')}</div> : ''}
+
+
+${money(stay.price)}
+/ diária
+${Number(stay.cleaningFee || 0) > 0 ? <small>+ ${money(stay.cleaningFee)} taxa de limpeza</small> : ''}
+
+<button class="primary-button" data-book-stay="${stay.id}" ${!stay.available ? 'disabled' : ''}>
+${stay.available ? 'Reservar agora' : 'Ocupado'}
+
+
+
+
+; }).join('') : '<div class="customer-empty"><strong>Nenhuma acomodação publicada ainda.</strong><small>Volte em breve.</small></div>'} </div> </main> </div> ;
+document.querySelectorAll('[data-swap-photo]').forEach(btn => btn.onclick = () => {
+const img = document.querySelector(#hotel-photo-${btn.dataset.swapPhoto});
+if (img) img.src = btn.dataset.src;
+});
+document.querySelectorAll('[data-book-stay]').forEach(btn => btn.onclick = () => bookStayDialog(btn.dataset.bookStay));
+document.querySelectorAll('[data-action]').forEach(btn => btn.onclick = handleAction);
+};
+function bookStayDialog(stayId) {
+const stay = state.products.find(p => String(p.id) === String(stayId));
+if (!stay) return;
+const cached = JSON.parse(localStorage.getItem(clientKey) || 'null') || {};
+const today = new Date().toISOString().slice(0, 10);
+const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+showDialog(`
+
+📅
+Reservar: ${esc(stay.name)}
+Diária: \({money(stay.price)}</strong> · Capacidade: até \){Number(stay.guests || 2)} hóspede(s)
+Check-in (Entrada)
+Check-out (Saída)
+Quantidade de hóspedes
+Seu nome completo
+Telefone / WhatsApp
+Forma de pagamentoPixCartão de créditoPagar no check-in
+Observações (opcional)
+Confirmar solicitação de reserva
+
+`);
+const form = document.querySelector('#book-stay-form');
+const calc = () => {
+const d1 = Date.parse(form.elements.checkin.value);
+const d2 = Date.parse(form.elements.checkout.value);
+const nights = Math.max(1, Math.round((d2 - d1) / 86400000) || 1);
+const cleaning = Number(stay.cleaningFee || 0);
+const total = (Number(stay.price) * nights) + cleaning;
+document.querySelector('#stay-booking-summary').innerHTML = <div><span>${nights} diária(s) × ${money(stay.price)}</span><strong>${money(Number(stay.price) * nights)}</strong></div> ${cleaning > 0 ?Taxa de limpeza${money(cleaning)}: ''} <div class="total-row"><span>Total estimado</span><strong>${money(total)}</strong></div>;
+return { nights, total };
+};
+form.addEventListener('change', calc);
+calc();
+form.onsubmit = async (e) => {
+e.preventDefault();
+const fd = new FormData(form);
+const { nights, total } = calc();
+const customer = String(fd.get('customer') || '').trim();
+const phone = String(fd.get('phone') || '').trim();
+const periodDesc = Check-in: ${fd.get('checkin')} | Check-out: ${fd.get('checkout')} (${nights} diária(s) · ${fd.get('guests')} hóspede(s));
+state.cart = [{
+id: stay.id,
+name: ${stay.name} (${nights} diária${nights > 1 ? 's' : ''}),
+description: periodDesc,
+price: total,
+quantity: 1,
+notes: String(fd.get('notes') || '').trim(),
+selections: []
+}];
+// Reutiliza o fluxo de criação de pedido do PedeIA
+try {
+if (publicShop()) {
+const res = await fetch('/api/public-order', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({
+loja: publicShop(),
+cliente: { nome: customer, telefone: phone },
+tipo_entrega: 'pickup',
+endereco: periodDesc,
+pagamento: String(fd.get('payment') || 'Pix'),
+observacoes: ${periodDesc} ${fd.get('notes') ? '· Obs: ' + fd.get('notes') : ''},
+itens: [{ produto_id: stay.id, quantidade: 1, observacao: periodDesc, personalizacoes: [] }]
+})
+});
+const result = await res.json();
+if (!res.ok) throw new Error(result.error || 'Não foi possível registrar a reserva.');
+}
+localStorage.setItem(clientKey, JSON.stringify({ name: customer, phone }));
+state.cart = [];
+closeDialog();
+notify('Solicitação de reserva enviada com sucesso!');
+} catch (err) {
+notify(err.message);
+}
+};
+}
