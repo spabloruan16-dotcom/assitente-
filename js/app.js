@@ -4281,25 +4281,26 @@ modal.appendChild(form);
 /* Desativa o painel de exclusão de dados em todas as contas */
 bindDataDeletionRequest = function () {};
 /* =========================================================
-   CHAT DA RECEPÇÃO + CAMPO E BOTÃO DE WHATSAPP (CORRIGIDO)
+   WHATSAPP DA LOJA + CHAT DA RECEPÇÃO (100% SINCRONIZADO COM O BANCO)
 ========================================================= */
 
-function getShopWhatsappUrl() {
-  var raw = (state.shop && state.shop.storefront && state.shop.storefront.whatsapp) ||
-            (state.shop && state.shop.whatsapp) || '';
+function extractWhatsappUrlFromShop(shopObj) {
+  if (!shopObj) return '';
+  var raw = (shopObj.storefront && shopObj.storefront.whatsapp) ||
+            shopObj.whatsapp || '';
   var digits = String(raw).replace(/\D/g, '');
   if (digits.indexOf('00') === 0) digits = digits.slice(2);
   if (digits.indexOf('0') === 0) digits = digits.slice(1);
   if (digits.length === 10 || digits.length === 11) digits = '55' + digits;
   if (digits.length < 12) return '';
-  var shopName = (state.shop && state.shop.name) ? state.shop.name : 'a propriedade';
-  var text = encodeURIComponent('Olá! Vim pelo PedeIA e gostaria de informações sobre ' + shopName + '.');
+  var shopName = shopObj.name || 'a loja';
+  var text = encodeURIComponent('Olá! Vim pelo PedeIA e gostaria de atendimento com ' + shopName + '.');
   return 'https://wa.me' + digits + '?text=' + text;
 }
 
-// 1. Injeta o campo de WhatsApp em "Minha Propriedade" (Dados da loja) e salva no banco
+// 1. Injeta o campo WhatsApp em "Minha Propriedade / Minha Loja" e salva direto via API
 (function () {
-  function injectWhatsappSetting() {
+  function injectWhatsappField() {
     var editorBody = document.querySelector('[data-disclosure="shop-profile"] .editor-body');
     var saveBtn = editorBody ? editorBody.querySelector('[data-action="save-shop"]') : null;
     if (!editorBody || !saveBtn || editorBody.querySelector('[data-hotel-whatsapp]')) return;
@@ -4314,26 +4315,35 @@ function getShopWhatsappUrl() {
       placeholder: 'Ex.: (81) 99999-9999'
     });
 
-    waInput.addEventListener('input', function () {
-      if (!state.shop) return;
-      state.shop.whatsapp = waInput.value.trim();
-      state.shop.storefront = state.shop.storefront || {};
-      state.shop.storefront.whatsapp = waInput.value.trim();
-    });
-
     var waLabel = hEl('label', null, [
       'WhatsApp de Atendimento / Recepção (com DDD)',
       waInput
     ]);
 
     editorBody.insertBefore(waLabel, saveBtn);
+
+    // Garante que ao clicar em "Salvar loja", o WhatsApp seja gravado no banco de dados
+    saveBtn.addEventListener('click', function () {
+      if (!state.shop) return;
+      var val = waInput.value.trim();
+      state.shop.whatsapp = val;
+      state.shop.storefront = state.shop.storefront || {};
+      state.shop.storefront.whatsapp = val;
+      setTimeout(function () {
+        save();
+        notify('Dados e WhatsApp salvos!');
+      }, 100);
+    });
   }
 
-  // 2. Injeta o botão verde do WhatsApp na vitrine pública assim que ela aparecer
-  function injectWhatsappButton() {
+  // 2. Insere o botão verde "WhatsApp" no topo da vitrine pública
+  function renderPublicWhatsappButton() {
+    if (!publicShop()) return;
     var actionsBox = document.querySelector('.customer-header-actions');
-    var waUrl = getShopWhatsappUrl();
-    if (!actionsBox || !waUrl) return;
+    if (!actionsBox) return;
+
+    var waUrl = extractWhatsappUrlFromShop(state.shop);
+    if (!waUrl) return;
 
     var existing = actionsBox.querySelector('.whatsapp-direct-btn');
     if (existing) {
@@ -4346,25 +4356,38 @@ function getShopWhatsappUrl() {
       href: waUrl,
       target: '_blank',
       rel: 'noopener',
-      style: 'background:#16a34a !important;color:#ffffff !important;border-color:#16a34a !important;text-decoration:none;display:inline-flex;align-items:center;gap:6px;',
+      style: 'background:#16a34a !important;color:#ffffff !important;border-color:#16a34a !important;text-decoration:none !important;display:inline-flex !important;align-items:center !important;gap:6px !important;font-weight:700 !important;',
       text: '📱 WhatsApp'
     });
     actionsBox.appendChild(waBtn);
   }
 
   var obs = new MutationObserver(function () {
-    injectWhatsappSetting();
-    injectWhatsappButton();
+    injectWhatsappField();
+    renderPublicWhatsappButton();
   });
   obs.observe(document.body, { childList: true, subtree: true });
-  injectWhatsappSetting();
-  injectWhatsappButton();
+  injectWhatsappField();
+  renderPublicWhatsappButton();
+
+  // Na vitrine pública, consulta a API para garantir que o WhatsApp salvo no banco seja exibido
+  if (publicShop()) {
+    fetch('/api/public-shop?loja=' + encodeURIComponent(publicShop()), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data && data.shop) {
+          state.shop = Object.assign({}, state.shop || {}, data.shop);
+          renderPublicWhatsappButton();
+        }
+      })
+      .catch(function () {});
+  }
 })();
 
-// 3. Garante que ao abrir "Mensagens Hóspedes" no painel, as reservas e mensagens venham do servidor
+// 3. Carrega mensagens e reservas ao abrir "Conversas / Mensagens Hóspedes"
 document.addEventListener('click', async function (event) {
-  var chatTab = event.target.closest('#merchant-navigation [data-view="chat"]');
-  if (chatTab && isHotelShop()) {
+  var chatTab = event.target.closest('#merchant-navigation [data-view="chat"], [data-action="quick-chat"]');
+  if (chatTab) {
     event.preventDefault();
     event.stopImmediatePropagation();
     state.view = 'chat';
@@ -4372,32 +4395,44 @@ document.addEventListener('click', async function (event) {
       await refreshMerchantOrders();
       await loadMerchantOrderMessages();
     } catch (e) {
-      console.warn('Erro ao carregar mensagens:', e);
+      console.warn('Erro ao buscar conversas:', e);
     }
     renderSaved();
   }
 }, true);
 
-// 4. Abre o chat da recepção para o hóspede e registra a conversa no painel do comerciante
-async function openHotelReceptionChat() {
+// 4. Intercepta "Falar com a loja / recepção" para permitir iniciar conversa sem precisar de pedido anterior
+document.addEventListener('click', function (event) {
+  var btn = event.target.closest('[data-action="customer-chat"], .chat-shop-button:not(.whatsapp-direct-btn)');
+  if (!btn) return;
+
   var profile = JSON.parse(localStorage.getItem(clientKey) || 'null') || {};
   var urlToken = new URLSearchParams(location.search).get('token');
   var trackingToken = urlToken || profile.lastTrackingToken;
 
   if (trackingToken) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
     customerChat();
     return;
   }
 
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  openQuickSupportChat();
+}, true);
+
+async function openQuickSupportChat() {
+  var profile = JSON.parse(localStorage.getItem(clientKey) || 'null') || {};
   showDialog('');
   var modal = document.querySelector('.dialog-modal');
   if (!modal) return;
 
   var nameInput = hEl('input', { required: true, value: profile.name || '', placeholder: 'Seu nome' });
   var phoneInput = hEl('input', { type: 'tel', required: true, value: profile.phone || '', placeholder: '(00) 00000-0000' });
-  var msgArea = hEl('textarea', { rows: '3', required: true, placeholder: 'Escreva sua dúvida sobre diárias, horários ou acomodações...' });
-  var submitBtn = hEl('button', { type: 'submit', className: 'primary-button', text: 'Enviar mensagem para a recepção' });
-  var waUrl = getShopWhatsappUrl();
+  var msgArea = hEl('textarea', { rows: '3', required: true, placeholder: 'Digite sua dúvida...' });
+  var submitBtn = hEl('button', { type: 'submit', className: 'primary-button', text: 'Enviar mensagem' });
+  var waUrl = extractWhatsappUrlFromShop(state.shop);
 
   var form = hEl('form', {
     className: 'dialog-form',
@@ -4412,15 +4447,15 @@ async function openHotelReceptionChat() {
       submitBtn.textContent = 'Enviando...';
 
       try {
-        if (!publicShop()) throw new Error('Abra pelo link público da propriedade para enviar mensagens.');
+        if (!publicShop()) throw new Error('Acesse pelo link público da loja para conversar.');
 
         var shopRes = await fetch('/api/public-shop?loja=' + encodeURIComponent(publicShop()), { cache: 'no-store' });
         var shopData = shopRes.ok ? await shopRes.json() : {};
         var dbProducts = Array.isArray(shopData.products) && shopData.products.length ? shopData.products : (state.products || []);
-        var stay = dbProducts[0];
+        var firstItem = dbProducts[0];
 
-        if (!stay || !stay.id) {
-          throw new Error('Cadastre pelo menos uma acomodação antes de iniciar o chat interno.');
+        if (!firstItem || !firstItem.id) {
+          throw new Error('O comerciante precisa ter pelo menos 1 item/acomodação cadastrado para iniciar o chat interno.');
         }
 
         var res = await fetch('/api/public-order', {
@@ -4430,14 +4465,14 @@ async function openHotelReceptionChat() {
             loja: publicShop(),
             cliente: { nome: customer, telefone: phone },
             tipo_entrega: 'pickup',
-            endereco: 'Consulta na recepção',
+            endereco: 'Atendimento via Chat',
             pagamento: 'Pix',
-            observacoes: 'Mensagem na recepção: ' + message,
-            itens: [{ produto_id: stay.id, quantidade: 1, observacao: 'Atendimento Recepção', personalizacoes: [] }]
+            observacoes: 'Mensagem inicial: ' + message,
+            itens: [{ produto_id: firstItem.id, quantidade: 1, observacao: 'Dúvida via chat', personalizacoes: [] }]
           })
         });
         var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Não foi possível iniciar a conversa.');
+        if (!res.ok) throw new Error(result.error || 'Não foi possível iniciar o atendimento.');
 
         if (result.tracking_token) {
           localStorage.setItem(clientKey, JSON.stringify({
@@ -4454,14 +4489,14 @@ async function openHotelReceptionChat() {
           });
 
           closeDialog();
-          customerChat();
+          await customerChat();
           return;
         }
         closeDialog();
-        notify('Mensagem enviada para a recepção!');
+        notify('Mensagem enviada!');
       } catch (err) {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Enviar mensagem para a recepção';
+        submitBtn.textContent = 'Enviar mensagem';
         notify(err.message);
       }
     }
@@ -4475,24 +4510,15 @@ async function openHotelReceptionChat() {
       target: '_blank',
       rel: 'noopener',
       className: 'secondary-button',
-      style: 'display:block;text-align:center;text-decoration:none;background:#16a34a;color:#fff;border-color:#16a34a;',
-      text: '📱 Preferir falar direto no WhatsApp'
+      style: 'display:block;text-align:center;text-decoration:none;background:#16a34a;color:#fff;border-color:#16a34a;margin-top:8px;',
+      text: '📱 Falar direto no WhatsApp'
     }) : null
   ]);
 
   modal.appendChild(hEl('div', { className: 'dialog-head' }, [
     hEl('span', { className: 'category-icon', text: '💬' }),
-    hEl('h2', { text: 'Falar com a recepção' }),
+    hEl('h2', { text: isHotelShop() ? 'Falar com a recepção' : 'Falar com a loja' }),
     hEl('p', { text: 'Envie sua dúvida pelo chat ou chame direto no WhatsApp.' })
   ]));
   modal.appendChild(form);
 }
-
-document.addEventListener('click', function (event) {
-  var btn = event.target.closest('.chat-shop-button:not(.whatsapp-direct-btn)');
-  if (btn && isHotelShop()) {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    openHotelReceptionChat();
-  }
-}, true);
