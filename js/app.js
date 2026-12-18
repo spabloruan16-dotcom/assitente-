@@ -4280,3 +4280,115 @@ modal.appendChild(form);
 }
 /* Desativa o painel de exclusão de dados em todas as contas */
 bindDataDeletionRequest = function () {};
+/* =========================================================
+   CORREÇÃO DO BOTÃO "FALAR COM A RECEPÇÃO" - HOTELARIA
+========================================================= */
+
+function openHotelReceptionChat() {
+  var profile = JSON.parse(localStorage.getItem(clientKey) || 'null') || {};
+  var urlToken = new URLSearchParams(location.search).get('token');
+  var trackingToken = urlToken || profile.lastTrackingToken;
+
+  // Se o hóspede já tem uma reserva feita, abre o chat oficial vinculado à reserva
+  if (trackingToken) {
+    customerChat();
+    return;
+  }
+
+  // Se ainda não fez reserva, abre janela para tirar dúvidas antes de reservar
+  showDialog('');
+  var modal = document.querySelector('.dialog-modal');
+  if (!modal) return;
+
+  var nameInput = hEl('input', { required: true, value: profile.name || '', placeholder: 'Seu nome' });
+  var phoneInput = hEl('input', { type: 'tel', required: true, value: profile.phone || '', placeholder: '(00) 00000-0000' });
+  var msgArea = hEl('textarea', { rows: '3', required: true, placeholder: 'Escreva sua dúvida sobre diárias, horários de check-in ou acomodações...' });
+  var submitBtn = hEl('button', { type: 'submit', className: 'primary-button', text: 'Iniciar conversa com a recepção' });
+
+  var form = hEl('form', {
+    className: 'dialog-form',
+    onSubmit: async function (e) {
+      e.preventDefault();
+      var customer = nameInput.value.trim();
+      var phone = phoneInput.value.trim();
+      var message = msgArea.value.trim();
+      if (!customer || !phone || !message) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Conectando...';
+
+      try {
+        var stay = (state.products || [])[0];
+        if (!stay || !publicShop()) {
+          notify('Dúvida registrada! Entre em contato pelo telefone da propriedade.');
+          closeDialog();
+          return;
+        }
+
+        // Cria um atendimento pré-reserva para liberar o chat oficial com a recepção
+        var res = await fetch('/api/public-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            loja: publicShop(),
+            cliente: { nome: customer, telefone: phone },
+            tipo_entrega: 'pickup',
+            endereco: 'Consulta pré-reserva na recepção',
+            pagamento: 'Pix',
+            observacoes: 'Dúvida pré-reserva: ' + message,
+            itens: [{ produto_id: stay.id, quantidade: 1, observacao: 'Dúvida na recepção', personalizacoes: [] }]
+          })
+        });
+        var result = await res.json();
+        if (!res.ok) throw new Error(result.error || 'Não foi possível iniciar a conversa.');
+
+        if (result.tracking_token) {
+          localStorage.setItem(clientKey, JSON.stringify({
+            name: customer,
+            phone: phone,
+            lastTrackingToken: result.tracking_token,
+            lastOrderId: result.pedido ? result.pedido.id : ''
+          }));
+
+          await fetch('/api/order-chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: result.tracking_token, loja: publicShop(), conteudo: message })
+          });
+
+          closeDialog();
+          customerChat();
+          return;
+        }
+        closeDialog();
+        notify('Mensagem enviada para a recepção!');
+      } catch (err) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Iniciar conversa com a recepção';
+        notify(err.message);
+      }
+    }
+  }, [
+    hEl('label', null, ['Seu nome', nameInput]),
+    hEl('label', null, ['Seu WhatsApp / Telefone', phoneInput]),
+    hEl('label', null, ['Sua mensagem', msgArea]),
+    submitBtn
+  ]);
+
+  modal.appendChild(hEl('div', { className: 'dialog-head' }, [
+    hEl('span', { className: 'category-icon', text: '💬' }),
+    hEl('h2', { text: 'Falar com a recepção' }),
+    hEl('p', { text: 'Envie sua dúvida e fale diretamente com a equipe de hospedagem.' })
+  ]));
+  modal.appendChild(form);
+}
+
+// Garante que qualquer clique no botão "Falar com a recepção" use a nova função
+document.addEventListener('click', function (event) {
+  var btn = event.target.closest('.chat-shop-button');
+  if (btn && isHotelShop()) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openHotelReceptionChat();
+  }
+}, true);
