@@ -3554,12 +3554,47 @@ document.addEventListener('click', (event) => {
   }
 });
 /* =========================================================
-   MÓDULO HOTELARIA & HOSPEDAGEM (100% DOM PURO) - PEDEIA
+   SISTEMA EXCLUSIVO DE HOTELARIA & IMÓVEIS - PEDEIA
 ========================================================= */
 
 function isHotelShop() {
-  return String(state.shop && state.shop.type || '').toLowerCase().indexOf('hotelaria') !== -1;
+  var t1 = String(state.shop && state.shop.type || '');
+  var t2 = String(state.shop && state.shop.storefront && state.shop.storefront.businessType || '');
+  var t3 = String(typeof authenticatedUser !== 'undefined' && authenticatedUser && authenticatedUser.user_metadata && authenticatedUser.user_metadata.shopType || '');
+  var combined = (t1 + ' ' + t2 + ' ' + t3).toLowerCase();
+  return combined.indexOf('hotelaria') !== -1 || combined.indexOf('hospedagem') !== -1;
 }
+
+// Garante que o tipo "Hotelaria / Hospedagem" fique gravado permanentemente no storefront (banco)
+var _origSave = save;
+save = function () {
+  if (isHotelShop() && state.shop) {
+    state.shop.type = 'Hotelaria / Hospedagem';
+    state.shop.storefront = state.shop.storefront || {};
+    state.shop.storefront.businessType = 'Hotelaria / Hospedagem';
+  }
+  return _origSave.apply(this, arguments);
+};
+
+// Injeta opção Hotelaria nos formulários de cadastro e corrige campo nome
+(function () {
+  function patchShopTypeForms() {
+    document.querySelectorAll('select[name="shopType"]').forEach(function (sel) {
+      if (!Array.from(sel.options).some(function (o) { return o.value.indexOf('Hotelaria') !== -1; })) {
+        var opt = document.createElement('option');
+        opt.value = 'Hotelaria / Hospedagem';
+        opt.textContent = 'Hotelaria / Hospedagem';
+        sel.appendChild(opt);
+      }
+    });
+    document.querySelectorAll('#register-form input[name="nome"], #shop-setup-form input[name="nome"]').forEach(function (inp) {
+      inp.name = 'name';
+    });
+  }
+  var obs = new MutationObserver(patchShopTypeForms);
+  obs.observe(document.body, { childList: true, subtree: true });
+  patchShopTypeForms();
+})();
 
 function getHotelNights(checkin, checkout) {
   var d1 = Date.parse(checkin);
@@ -3631,41 +3666,72 @@ function hEl(tag, attrs, children) {
   return node;
 }
 
+// =========================================================
+// PAINEL EXCLUSIVO DE HOTELARIA (SUBSTITUI O DE ALIMENTOS)
+// =========================================================
 var _originalMerchantPanel = merchantPanel;
 merchantPanel = function () {
-  _originalMerchantPanel();
-  if (!isHotelShop()) return;
+  if (!isHotelShop()) return _originalMerchantPanel();
 
-  var sideNav = document.querySelector('#merchant-navigation');
-  if (sideNav && !sideNav.querySelector('[data-view="stays"]')) {
-    var firstBtn = sideNav.querySelector('button');
-    var staysBtn = hEl('button', {
-      className: state.view === 'stays' ? 'active' : '',
-      'data-view': 'stays',
-      onClick: function () { state.view = 'stays'; renderSaved(); }
-    }, ['🏨 Acomodações & Diárias']);
-    sideNav.insertBefore(staysBtn, firstBtn);
+  // Garante persistência do tipo Hotelaria
+  if (state.shop) {
+    state.shop.type = 'Hotelaria / Hospedagem';
+    state.shop.storefront = state.shop.storefront || {};
+    if (state.shop.storefront.businessType !== 'Hotelaria / Hospedagem') {
+      state.shop.storefront.businessType = 'Hotelaria / Hospedagem';
+      save();
+    }
   }
 
+  // Abre direto na tela de Acomodações se o usuário estava na tela padrão de alimentos
+  if (!state.view || state.view === 'dashboard' || state.view === 'menu' || state.view === 'couriers' || state.view === 'courierMap') {
+    state.view = 'stays';
+  }
+
+  _originalMerchantPanel();
+
+  // Reconstrói o menu lateral apenas com abas de Hotelaria
+  var sideNav = document.querySelector('#merchant-navigation');
   if (sideNav) {
-    sideNav.querySelectorAll('button').forEach(function (btn) {
-      var v = btn.getAttribute('data-view');
-      if (v === 'orders') {
-        var cnt = activeOrders().length;
-        btn.textContent = '📅 Reservas' + (cnt ? ' (' + cnt + ')' : '');
-      }
-      if (v === 'couriers' || v === 'courierMap' || v === 'menu') btn.style.display = 'none';
+    var activeRes = activeOrders().length;
+    var hotelTabs = [
+      { id: 'stays', label: '🏨 Acomodações & Diárias' },
+      { id: 'orders', label: '📅 Reservas' + (activeRes ? ' (' + activeRes + ')' : '') },
+      { id: 'history', label: '🗂️ Histórico de Reservas' },
+      { id: 'reports', label: '📊 Relatórios Financeiros' },
+      { id: 'chat', label: '💬 Mensagens Hóspedes' },
+      { id: 'support', label: '🛟 Suporte' },
+      { id: 'settings', label: '⚙️ Minha Propriedade' }
+    ];
+
+    sideNav.innerHTML = '';
+    hotelTabs.forEach(function (tab) {
+      var btn = hEl('button', {
+        className: state.view === tab.id ? 'active' : '',
+        'data-view': tab.id,
+        text: tab.label,
+        onClick: function () {
+          state.view = tab.id;
+          if (tab.id === 'reports') { loadReports(); return; }
+          renderSaved();
+        }
+      });
+      sideNav.appendChild(btn);
     });
   }
 
-  if (state.view === 'stays') {
-    var main = document.querySelector('.main-content');
-    var topbar = main ? main.querySelector('.topbar') : null;
-    if (main && topbar) {
-      main.innerHTML = '';
-      main.appendChild(topbar);
-      main.appendChild(buildStaysAdminDOM());
-    }
+  // Renderiza o conteúdo exclusivo de Acomodações quando estiver na aba 'stays'
+  var main = document.querySelector('.main-content');
+  var topbar = main ? main.querySelector('.topbar') : null;
+  if (state.view === 'stays' && main && topbar) {
+    var bc = topbar.querySelector('.breadcrumb');
+    if (bc) bc.innerHTML = 'PedeIA Hotelaria <span>/</span> acomodações';
+    main.innerHTML = '';
+    main.appendChild(topbar);
+    main.appendChild(buildStaysAdminDOM());
+  } else if (state.view === 'orders' && main) {
+    var h1 = main.querySelector('.page-intro h1');
+    if (h1) h1.textContent = 'Central de Reservas';
   }
 };
 
@@ -3676,17 +3742,17 @@ function buildStaysAdminDOM() {
 
   var intro = hEl('section', { className: 'page-intro' }, [
     hEl('div', null, [
-      hEl('p', { className: 'eyebrow', text: 'GESTÃO DE HOSPEDAGEM & IMÓVEIS' }),
+      hEl('p', { className: 'eyebrow', text: 'HOTELARIA & ALUGUEL POR TEMPORADA' }),
       hEl('h1', { text: 'Acomodações e Diárias' }),
-      hEl('p', { className: 'intro-copy', text: 'Gerencie fotos, valores de diária, comodidades e bloqueios de calendário.' })
+      hEl('p', { className: 'intro-copy', text: 'Cadastre quartos, suítes, chalés ou imóveis com fotos, valores de diária e bloqueio automático de datas.' })
     ]),
     hEl('button', { className: 'primary-button', text: '+ Nova acomodação', onClick: function () { stayDialog(); } })
   ]);
 
   var stats = hEl('section', { className: 'stats-grid' }, [
-    hEl('article', { className: 'stat-card warm' }, [hEl('span', { text: 'Acomodações' }), hEl('strong', { text: stays.length }), hEl('small', { text: 'Total cadastrado' })]),
-    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Ativas' }), hEl('strong', { text: activeCount }), hEl('small', { text: 'Abertas no calendário' })]),
-    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Bloqueadas' }), hEl('strong', { text: pausedCount }), hEl('small', { text: 'Fechadas manualmente' })]),
+    hEl('article', { className: 'stat-card warm' }, [hEl('span', { text: 'Imóveis / Quartos' }), hEl('strong', { text: stays.length }), hEl('small', { text: 'Total cadastrado' })]),
+    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Disponíveis' }), hEl('strong', { text: activeCount }), hEl('small', { text: 'Abertos para reserva' })]),
+    hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Pausados' }), hEl('strong', { text: pausedCount }), hEl('small', { text: 'Fechados manualmente' })]),
     hEl('article', { className: 'stat-card' }, [hEl('span', { text: 'Reservas ativas' }), hEl('strong', { text: activeOrders().length }), hEl('small', { text: 'Check-ins e solicitações' })])
   ]);
 
@@ -3709,62 +3775,59 @@ function buildStaysAdminDOM() {
       var card = hEl('article', { className: 'panel stay-admin-card' }, [
         hEl('div', { className: 'stay-admin-media' }, [
           photos[0] ? hEl('img', { src: photos[0], alt: stay.name }) : hEl('div', { className: 'stay-no-photo', text: 'Sem foto' }),
-          hEl('span', { className: 'stay-status-badge ' + (isFree ? 'is-free' : 'is-busy'), text: isFree ? 'Ativa' : 'Pausada' }),
-          photos.length > 1 ? hEl('span', { className: 'stay-photo-count', text: '📷 ' + photos.length + ' fotos' }) : null
-        ]),
-        hEl('div', { className: 'stay-admin-body' }, [
-          hEl('div', { className: 'stay-admin-top' }, [
-            hEl('div', null, [
-              hEl('small', { className: 'eyebrow', text: stay.category || 'Suíte / Imóvel' }),
-              hEl('h3', { text: stay.name })
-            ]),
-            hEl('div', { className: 'stay-price-tag' }, [
-              hEl('strong', { text: money(stay.price) }),
-              hEl('small', { text: '/ diária' })
-            ])
-          ]),
-          hEl('p', { className: 'stay-desc', text: stay.description || '' }),
-          hEl('div', { className: 'stay-specs' }, [
-            hEl('span', { text: '👤 Até ' + Number(stay.guests || 2) + ' hóspedes' }),
-            hEl('span', { text: '🛏️ ' + Number(stay.beds || 1) + ' cama(s)' }),
-            hEl('span', { text: '📅 ' + blockedList.length + ' período(s) ocupado(s)' })
-          ]),
-          amenities.length ? hEl('div', { className: 'stay-amenities' }, amenities.map(function (a) { return hEl('span', { text: a }); })) : null,
-          hEl('div', { className: 'stay-admin-footer' }, [
-            hEl('label', { className: 'switch', title: 'Ativar ou pausar' }, [toggleInput, hEl('span')]),
-            hEl('div', { className: 'stay-admin-btns' }, [
-              hEl('button', { className: 'secondary-button', text: 'Editar / Datas', onClick: function () { stayDialog(stay.id); } }),
-              hEl('button', {
-                className: 'secondary-button',
-                text: 'Excluir',
-                onClick: function () {
-                  if (!confirm('Remover esta acomodação?')) return;
-                  state.products = state.products.filter(function (p) { return String(p.id) !== String(stay.id); });
-                  renderSaved();
-                }
-              })
-            ])
-          ])
-        ])
-      ]);
-      grid.appendChild(card);
-    });
-  }
-
-  return hEl('div', null, [intro, stats, grid]);
+hEl('span', { className: 'stay-status-badge ' + (isFree ? 'is-free' : 'is-busy'), text: isFree ? 'Ativa' : 'Pausada' }),
+photos.length > 1 ? hEl('span', { className: 'stay-photo-count', text: '📷 ' + photos.length + ' fotos' }) : null
+]),
+hEl('div', { className: 'stay-admin-body' }, [
+hEl('div', { className: 'stay-admin-top' }, [
+hEl('div', null, [
+hEl('small', { className: 'eyebrow', text: stay.category || 'Suíte / Imóvel' }),
+hEl('h3', { text: stay.name })
+]),
+hEl('div', { className: 'stay-price-tag' }, [
+hEl('strong', { text: money(stay.price) }),
+hEl('small', { text: '/ diária' })
+])
+]),
+hEl('p', { className: 'stay-desc', text: stay.description || '' }),
+hEl('div', { className: 'stay-specs' }, [
+hEl('span', { text: '👤 Até ' + Number(stay.guests || 2) + ' hóspedes' }),
+hEl('span', { text: '🛏️ ' + Number(stay.beds || 1) + ' cama(s)' }),
+hEl('span', { text: '📅 ' + blockedList.length + ' período(s) ocupado(s)' })
+]),
+amenities.length ? hEl('div', { className: 'stay-amenities' }, amenities.map(function (a) { return hEl('span', { text: a }); })) : null,
+hEl('div', { className: 'stay-admin-footer' }, [
+hEl('label', { className: 'switch', title: 'Ativar ou pausar' }, [toggleInput, hEl('span')]),
+hEl('div', { className: 'stay-admin-btns' }, [
+hEl('button', { className: 'secondary-button', text: 'Editar / Datas', onClick: function () { stayDialog(stay.id); } }),
+hEl('button', {
+className: 'secondary-button',
+text: 'Excluir',
+onClick: function () {
+if (!confirm('Remover esta acomodação?')) return;
+state.products = state.products.filter(function (p) { return String(p.id) !== String(stay.id); });
+renderSaved();
 }
-
+})
+])
+])
+])
+]);
+grid.appendChild(card);
+});
+}
+return hEl('div', null, [intro, stats, grid]);
+}
 function stayDialog(id) {
-  var stay = state.products.find(function (p) { return String(p.id) === String(id); });
-  var currentPhotos = Array.isArray(stay && stay.photos) ? stay.photos.slice() : (stay && stay.photo ? [stay.photo] : []);
-  var manualBlocks = Array.isArray(stay && stay.blockedDates) ? stay.blockedDates.slice() : [];
-  var allAmenities = ['Wi-Fi', 'Ar-condicionado', 'Café da manhã', 'Estacionamento', 'Piscina', 'TV Smart', 'Frigobar', 'Cozinha equipada', 'Varanda', 'Pet friendly'];
-  var selectedAmenities = new Set((stay && stay.amenities) || []);
-  var categoriesList = ['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'];
-
-  showDialog('');
-  var modal = document.querySelector('.dialog-modal');
-  if (!modal) return;
+var stay = state.products.find(function (p) { return String(p.id) === String(id); });
+var currentPhotos = Array.isArray(stay && stay.photos) ? stay.photos.slice() : (stay && stay.photo ? [stay.photo] : []);
+var manualBlocks = Array.isArray(stay && stay.blockedDates) ? stay.blockedDates.slice() : [];
+var allAmenities = ['Wi-Fi', 'Ar-condicionado', 'Café da manhã', 'Estacionamento', 'Piscina', 'TV Smart', 'Frigobar', 'Cozinha equipada', 'Varanda', 'Pet friendly'];
+var selectedAmenities = new Set((stay && stay.amenities) || []);
+var categoriesList = ['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'];
+showDialog('');
+var modal = document.querySelector('.dialog-modal');
+if (!modal) return;
 var nameInput = hEl('input', { name: 'name', required: true, value: stay ? stay.name : '', placeholder: 'Ex.: Suíte Master Vista Mar' });
 var catSelect = hEl('select', { name: 'category' }, categoriesList.map(function (c) {
 return hEl('option', { value: c, selected: stay && stay.category === c, text: c });
@@ -4123,22 +4186,3 @@ hEl('p', { text: 'Diária: ' + money(stay.price) + ' · Capacidade: até ' + Num
 ]));
 modal.appendChild(form);
 }
-/* Injeta opção Hotelaria nos formulários de cadastro e corrige campo nome */
-(function () {
-  function patchShopTypeForms() {
-    document.querySelectorAll('select[name="shopType"]').forEach(function (sel) {
-      if (!Array.from(sel.options).some(function (o) { return o.value.indexOf('Hotelaria') !== -1; })) {
-        var opt = document.createElement('option');
-        opt.value = 'Hotelaria / Hospedagem';
-        opt.textContent = 'Hotelaria / Hospedagem';
-        sel.appendChild(opt);
-      }
-    });
-    document.querySelectorAll('#register-form input[name="nome"], #shop-setup-form input[name="nome"]').forEach(function (inp) {
-      inp.name = 'name';
-    });
-  }
-  var obs = new MutationObserver(patchShopTypeForms);
-  obs.observe(document.body, { childList: true, subtree: true });
-  patchShopTypeForms();
-})();
