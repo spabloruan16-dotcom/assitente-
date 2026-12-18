@@ -3740,8 +3740,6 @@ Fotos da acomodação (selecione uma ou várias)
 Descrição completa${esc(stay?.description || '')}
 Comodidades incluídas
 ${allAmenities.map(item => <label class="category-check"><input type="checkbox" name="amenities" value="${esc(item)}" ${selectedAmenities.has(item) ? 'checked' : ''}><span>${esc(item)}</span></label>).join('')}
-
-
 Bloquear datas manualmente
 De (Check-in)
 Até (Check-out)
