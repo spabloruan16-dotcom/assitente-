@@ -3568,7 +3568,6 @@ function getHotelNights(checkin, checkout) {
   return Math.max(1, Math.round((d2 - d1) / 86400000));
 }
 
-// Verifica se dois intervalos de datas [startA, endA) e [startB, endB) se sobrepõem
 function datesOverlap(startA, endA, startB, endB) {
   const a1 = Date.parse(startA);
   const a2 = Date.parse(endA);
@@ -3578,52 +3577,38 @@ function datesOverlap(startA, endA, startB, endB) {
   return a1 < b2 && a2 > b1;
 }
 
-// Extrai todas as reservas ativas e bloqueios manuais de uma acomodação
 function getStayBlockedRanges(stay) {
   const ranges = [];
-
-  // 1. Bloqueios manuais salvos na própria acomodação
   if (Array.isArray(stay.blockedDates)) {
     stay.blockedDates.forEach(b => {
-      if (b.start && b.end) ranges.push({ start: b.start, end: b.end, reason: b.reason || 'Bloqueado pela propriedade' });
+      if (b.start && b.end) ranges.push({ start: b.start, end: b.end, reason: b.reason || 'Bloqueado' });
     });
   }
-
-  // 2. Reservas registradas em state.orders (que não estejam canceladas)
   (state.orders || []).forEach(order => {
     const status = String(order.status || '').toLowerCase();
     if (status.includes('cancelad')) return;
-
     const hasStay = (order.items || []).some(it =>
       String(it.id) === String(stay.id) ||
       String(it.produto_id) === String(stay.id) ||
       String(it.name || '').startsWith(stay.name)
     );
     if (!hasStay) return;
-
-    // Tenta ler campos estruturados ou extrair do texto "Check-in: YYYY-MM-DD | Check-out: YYYY-MM-DD"
     if (order.checkin && order.checkout) {
       ranges.push({ start: order.checkin, end: order.checkout, reason: 'Reservado' });
     } else {
       const text = `${order.address || ''} ${order.notes || ''} ${(order.items || []).map(i => i.description || i.notes || '').join(' ')}`;
       const match = text.match(/Check-in:\s*(\d{4}-\d{2}-\d{2})\s*\|\s*Check-out:\s*(\d{4}-\d{2}-\d{2})/i);
-      if (match) {
-        ranges.push({ start: match[1], end: match[2], reason: 'Reservado' });
-      }
+      if (match) ranges.push({ start: match[1], end: match[2], reason: 'Reservado' });
     }
   });
-
   return ranges;
 }
 
-// Retorna true se o quarto está 100% livre para [checkin, checkout)
 function isStayAvailableForDates(stay, checkin, checkout) {
   if (stay.available === false) return false;
-  const blocked = getStayBlockedRanges(stay);
-  return !blocked.some(range => datesOverlap(checkin, checkout, range.start, range.end));
+  return !getStayBlockedRanges(stay).some(range => datesOverlap(checkin, checkout, range.start, range.end));
 }
 
-// Intercepta o painel do comerciante
 const _originalMerchantPanel = merchantPanel;
 merchantPanel = function () {
   _originalMerchantPanel();
@@ -3669,14 +3654,12 @@ function staysAdminView() {
       </div>
       <button class="primary-button" data-action="new-stay">+ Nova acomodação</button>
     </section>
-
     <section class="stats-grid">
       <article class="stat-card warm"><span>Acomodações</span><strong>${stays.length}</strong><small>Total cadastrado</small></article>
       <article class="stat-card"><span>Ativas</span><strong>${stays.filter(s => s.available !== false).length}</strong><small>Abertas no calendário</small></article>
       <article class="stat-card"><span>Bloqueadas</span><strong>${stays.filter(s => s.available === false).length}</strong><small>Fechadas manualmente</small></article>
       <article class="stat-card"><span>Reservas ativas</span><strong>${activeOrders().length}</strong><small>Check-ins e solicitações</small></article>
     </section>
-
     <section class="stays-admin-grid">
       ${stays.length ? stays.map((stay) => {
         const photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
@@ -3691,14 +3674,8 @@ function staysAdminView() {
             </div>
             <div class="stay-admin-body">
               <div class="stay-admin-top">
-                <div>
-                  <small class="eyebrow">${esc(stay.category || 'Suíte / Imóvel')}</small>
-                  <h3>${esc(stay.name)}</h3>
-                </div>
-                <div class="stay-price-tag">
-                  <strong>${money(stay.price)}</strong>
-                  <small>/ diária</small>
-                </div>
+                <div><small class="eyebrow">${esc(stay.category || 'Suíte / Imóvel')}</small><h3>${esc(stay.name)}</h3></div>
+                <div class="stay-price-tag"><strong>${money(stay.price)}</strong><small>/ diária</small></div>
               </div>
               <p class="stay-desc">${esc(stay.description || '')}</p>
               <div class="stay-specs">
@@ -3708,10 +3685,7 @@ function staysAdminView() {
               </div>
               ${amenities.length ? `<div class="stay-amenities">${amenities.map(a => `<span>${esc(a)}</span>`).join('')}</div>` : ''}
               <div class="stay-admin-footer">
-                <label class="switch" title="Ativar ou pausar acomodação">
-                  <input type="checkbox" data-stay-toggle="${stay.id}" ${stay.available !== false ? 'checked' : ''}>
-                  <span></span>
-                </label>
+                <label class="switch" title="Ativar ou pausar acomodação"><input type="checkbox" data-stay-toggle="${stay.id}" ${stay.available !== false ? 'checked' : ''}><span></span></label>
                 <div class="stay-admin-btns">
                   <button class="secondary-button" data-edit-stay="${stay.id}">Editar / Datas</button>
                   <button class="secondary-button" data-delete-stay="${stay.id}">Excluir</button>
@@ -3753,29 +3727,138 @@ function stayDialog(id) {
       <p>Configure fotos, diária, comodidades e datas bloqueadas.</p>
     </div>
     <form id="stay-form" class="dialog-form">
-      <label>Título da acomodação / imóvel
-        <input name="name" required value="${esc(stay?.name || '')}" placeholder="Ex.: Suíte Master Vista Mar">
-      </label>
+      <label>Título da acomodação / imóvel<input name="name" required value="${esc(stay?.name || '')}" placeholder="Ex.: Suíte Master Vista Mar"></label>
       <div class="form-grid">
-        <label>Categoria / Tipo
-          <select name="category">
-            ${['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'].map(c => `<option ${stay?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
-          </select>
-        </label>
-        <label>Valor da diária (R$)
-        Capacidade (hóspedes)
-Camas / Quartos
-Taxa de limpeza (R$)
-Status geral
+        <label>Categoria / Tipo<select name="category">${['Quarto Standard', 'Suíte Luxo', 'Chalé', 'Flat / Apartamento', 'Casa Temporada', 'Outro'].map(c => `<option ${stay?.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label>Valor da diária (R$)<input name="price" type="number" min="1" step="0.01" required value="${stay?.price || ''}" placeholder="Ex.: 250.00"></label>
+        <label>Capacidade (hóspedes)<input name="guests" type="number" min="1" max="30" value="${Number(stay?.guests || 2)}"></label>
+        <label>Camas / Quartos<input name="beds" type="number" min="1" max="20" value="${Number(stay?.beds || 1)}"></label>
+        <label>Taxa de limpeza (R$)<input name="cleaningFee" type="number" min="0" step="0.01" value="${Number(stay?.cleaningFee || 0)}"></label>
+        <label>Status geral<select name="available"><option value="true" ${stay?.available !== false ? 'selected' : ''}>Disponível</option><option value="false" ${stay?.available === false ? 'selected' : ''}>Pausada</option></select></label>
+      </div>
 Fotos da acomodação (selecione uma ou várias)
-Descrição completa
+Descrição completa${esc(stay?.description || '')}
 Comodidades incluídas
-${allAmenities.map(item => `
+${allAmenities.map(item => <label class="category-check"><input type="checkbox" name="amenities" value="${esc(item)}" ${selectedAmenities.has(item) ? 'checked' : ''}><span>${esc(item)}</span></label>).join('')}
+
+
+Bloquear datas manualmente
+De (Check-in)
+Até (Check-out)
++ Adicionar bloqueio de data
+
+
+Salvar acomodação
+
+`);
+const renderBlocks = () => {
+const box = document.querySelector('#stay-blocks-list');
+if (!box) return;
+box.innerHTML = manualBlocks.map((b, i) => <div class="stay-block-item"><span>📅 ${esc(b.start)} até ${esc(b.end)}</span><button type="button" data-del-block="${i}">Remover</button></div>).join('');
+box.querySelectorAll('[data-del-block]').forEach(btn => btn.onclick = () => { manualBlocks.splice(Number(btn.dataset.delBlock), 1); renderBlocks(); });
+};
+renderBlocks();
+document.querySelector('#add-block-btn')?.addEventListener('click', () => {
+const s = document.querySelector('#block-start')?.value;
+const e = document.querySelector('#block-end')?.value;
+if (!s || !e || Date.parse(e) <= Date.parse(s)) { notify('Escolha uma data final maior que a inicial.'); return; }
+manualBlocks.push({ start: s, end: e, reason: 'Bloqueio manual' });
+renderBlocks();
+});
+const renderPhotoThumbs = () => {
+const box = document.querySelector('#stay-photos-preview');
+if (!box) return;
+box.innerHTML = currentPhotos.map((src, idx) => <div class="stay-thumb"><img src="${esc(src)}" alt="Foto ${idx + 1}"><button type="button" data-remove-photo="${idx}">×</button></div>).join('');
+box.querySelectorAll('[data-remove-photo]').forEach(b => b.onclick = () => { currentPhotos.splice(Number(b.dataset.removePhoto), 1); renderPhotoThumbs(); });
+};
+renderPhotoThumbs();
+document.querySelector('#stay-photos-input')?.addEventListener('change', (e) => {
+Array.from(e.target.files || []).slice(0, 8).forEach(file => {
+if (file.size > 3 * 1024 * 1024) { notify('Cada foto deve ter no máximo 3 MB.'); return; }
+readImage(file, (base64) => { if (base64) { currentPhotos.push(base64); renderPhotoThumbs(); } });
+});
+});
+document.querySelector('#stay-form').onsubmit = (e) => {
+e.preventDefault();
+const fd = new FormData(e.currentTarget);
+const cat = String(fd.get('category') || 'Acomodação');
+if (!state.categories.includes(cat)) state.categories.push(cat);
+const next = {
+id: stay?.id || Date.now(),
+name: String(fd.get('name') || '').trim(),
+category: cat,
+categories: [cat],
+price: Math.max(1, Number(fd.get('price') || 0)),
+guests: Math.max(1, Number(fd.get('guests') || 2)),
+beds: Math.max(1, Number(fd.get('beds') || 1)),
+cleaningFee: Math.max(0, Number(fd.get('cleaningFee') || 0)),
+available: fd.get('available') === 'true',
+description: String(fd.get('description') || '').trim(),
+amenities: fd.getAll('amenities').map(String),
+blockedDates: manualBlocks,
+photos: currentPhotos,
+photo: currentPhotos[0] || ''
+};
+if (stay) Object.assign(stay, next);
+else state.products.push(next);
+closeDialog();
+renderSaved();
+notify('Acomodação salva com sucesso!');
+};
+}
+let hotelSearch = {
+checkin: new Date().toISOString().slice(0, 10),
+checkout: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+guests: 2,
+onlyAvailable: false
+};
+const _originalCustomerShop = customerShop;
+customerShop = function () {
+if (!isHotelShop()) return _originalCustomerShop();
+if (shopSubscriptionBlocked()) return subscriptionPendingView();
+if (!state.shop) return missingShop();
+const nights = getHotelNights(hotelSearch.checkin, hotelSearch.checkout);
+const allStays = state.products || [];
+const filteredStays = allStays.filter((stay) => {
+const capacityOk = Number(stay.guests || 2) >= Number(hotelSearch.guests || 1);
+const freeOnDates = isStayAvailableForDates(stay, hotelSearch.checkin, hotelSearch.checkout);
+return capacityOk && (!hotelSearch.onlyAvailable || freeOnDates);
+});
+app.innerHTML = `
+${brand()}
+
+💬 Falar com a recepção
+
+${state.shop.cover ? <div class="store-cover" style="background-image:linear-gradient(90deg,rgba(15,20,17,.76),rgba(15,20,17,.12)),url('${esc(state.shop.cover)}')"></div> : ''}
+${state.shop.photo ? <img class="store-photo" src="${esc(state.shop.photo)}" alt=""> : '🏨'}
+
+${state.shop.isOpen ? 'Reservas abertas' : 'Temporariamente fechado'}
+${esc(state.shop.name)}
+${esc(state.shop.description)}
+📍 ${esc([state.shop.addressCity, state.shop.addressState].filter(Boolean).join(' - ') || state.shop.type)}
+CHECK-IN (ENTRADA)
+CHECK-OUT (SAÍDA)
+HÓSPEDES
+${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => <option value="${n}" ${Number(hotelSearch.guests) === n ? 'selected' : ''}>${n} ${n === 1 ? 'hóspede' : 'hóspedes'}</option>).join('')}
+
+
+<input type="checkbox" id="hs-only-avail" ${hotelSearch.onlyAvailable ? 'checked' : ''}>Só disponíveis
+🔍 Buscar (nights {nights === 1 ? 'diária' : 'diárias'})
+Acomodações encontradas
+${filteredStays.length} opção(ões) para ${hotelSearch.guests} hóspede(s) · ${nights} diária(s)
+
+
+${filteredStays.length ? filteredStays.map((stay) => {
+const photos = Array.isArray(stay.photos) && stay.photos.length ? stay.photos : (stay.photo ? [stay.photo] : []);
+const amenities = Array.isArray(stay.amenities) ? stay.amenities : [];
+const stayTotal = (Number(stay.price || 0) * nights) + Number(stay.cleaningFee || 0);
+const isFree = isStayAvailableForDates(stay, hotelSearch.checkin, hotelSearch.checkout);
+return <article class="hotel-card ${isFree ? '' : 'is-unavailable'}"> <div class="hotel-gallery"> ${photos[0] ?: '<div class="stay-no-photo">Sem foto</div>'} <span class="stay-status-badge ${isFree ? 'is-free' : 'is-busy'}">${isFree ? 'Disponível nas datas' : 'Ocupado nestas datas'}</span> ${photos.length > 1 ?${photos.map((p, idx) => <button type="button" data-swap-photo="${stay.id}" data-src="${esc(p)}"><img src="${esc(p)}" alt="Foto ${idx + 1}"></button>).join('')}` : ''}
+
+
 ${esc(stay.category || 'Hospedagem')}
 ${esc(stay.name)}
-
-👤 Até ${Number(stay.guests || 2)} hóspedes
-🛏️ ${Number(stay.beds || 1)} cama(s)
+👤 Até ${Number(stay.guests || 2)} hóspedes🛏️ ${Number(stay.beds || 1)} cama(s)
 ${esc(stay.description || '')}
 ${amenities.length ? <div class="stay-amenities">${amenities.map(a => ${esc(a)}).join('')}</div> : ''}
 
@@ -3783,24 +3866,15 @@ ${amenities.length ? <div class="stay-amenities">${amenities.map(a => ${esc(a)})
 ${money(stay.price)} / diária
 Total (${nights} diária${nights > 1 ? 's' : ''}): ${money(stayTotal)}
 
-<button class="primary-button" data-book-stay="${stay.id}" ${!isFree ? 'disabled' : ''}>
-${isFree ? 'Reservar' : 'Indisponível'}
+<button class="primary-button" data-book-stay="${stay.id}" ${!isFree ? 'disabled' : ''}>${isFree ? 'Reservar' : 'Indisponível'}
 
 
 
-
-; }).join('') : 
-
-Nenhuma acomodação livre encontrada para essas datas e hóspedes.
-Tente alterar as datas de Check-in/Check-out ou desmarcar "Só disponíveis".
-
-} </div> </main> </div> ;
+; }).join('') : '<div class="customer-empty"><strong>Nenhuma acomodação livre encontrada para essas datas e hóspedes.</strong><small>Tente alterar as datas de Check-in/Check-out ou desmarcar "Só disponíveis".</small></div>'} </div> </main> </div> ;
 const syncSearch = () => {
 const ci = document.querySelector('#hs-checkin')?.value || hotelSearch.checkin;
 let co = document.querySelector('#hs-checkout')?.value || hotelSearch.checkout;
-if (Date.parse(co) <= Date.parse(ci)) {
-co = new Date(Date.parse(ci) + 86400000).toISOString().slice(0, 10);
-}
+if (Date.parse(co) <= Date.parse(ci)) co = new Date(Date.parse(ci) + 86400000).toISOString().slice(0, 10);
 hotelSearch = {
 checkin: ci,
 checkout: co,
@@ -3863,10 +3937,7 @@ form.onsubmit = async (e) => {
 e.preventDefault();
 const fd = new FormData(form);
 const { nights, total, isFree } = calc();
-if (!isFree) {
-notify('O período escolhido não está mais disponível.');
-return;
-}
+if (!isFree) { notify('O período escolhido não está mais disponível.'); return; }
 const ci = String(fd.get('checkin'));
 const co = String(fd.get('checkout'));
 const customer = String(fd.get('customer') || '').trim();
@@ -3905,7 +3976,6 @@ const result = await res.json();
 if (!res.ok) throw new Error(result.error || 'Não foi possível registrar a reserva.');
 if (result.pedido?.id) createdOrder.id = result.pedido.id;
 }
-// Registra imediatamente no estado local para bloquear as datas na hora
 state.orders.push(createdOrder);
 localStorage.setItem(clientKey, JSON.stringify({ name: customer, phone }));
 closeDialog();
