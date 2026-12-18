@@ -3670,10 +3670,10 @@ function hEl(tag, attrs, children) {
 // PAINEL EXCLUSIVO DE HOTELARIA (SUBSTITUI O DE ALIMENTOS)
 // =========================================================
 var _originalMerchantPanel = merchantPanel;
+var _originalMerchantPanel = merchantPanel;
 merchantPanel = function () {
   if (!isHotelShop()) return _originalMerchantPanel();
 
-  // Garante persistência do tipo Hotelaria
   if (state.shop) {
     state.shop.type = 'Hotelaria / Hospedagem';
     state.shop.storefront = state.shop.storefront || {};
@@ -3683,14 +3683,13 @@ merchantPanel = function () {
     }
   }
 
-  // Abre direto na tela de Acomodações se o usuário estava na tela padrão de alimentos
   if (!state.view || state.view === 'dashboard' || state.view === 'menu' || state.view === 'couriers' || state.view === 'courierMap') {
     state.view = 'stays';
   }
 
   _originalMerchantPanel();
 
-  // Reconstrói o menu lateral apenas com abas de Hotelaria
+  // 1. Menu lateral exclusivo de Hotelaria
   var sideNav = document.querySelector('#merchant-navigation');
   if (sideNav) {
     var activeRes = activeOrders().length;
@@ -3720,21 +3719,114 @@ merchantPanel = function () {
     });
   }
 
-  // Renderiza o conteúdo exclusivo de Acomodações quando estiver na aba 'stays'
   var main = document.querySelector('.main-content');
   var topbar = main ? main.querySelector('.topbar') : null;
+
+  // 2. Tela de Acomodações & Diárias
   if (state.view === 'stays' && main && topbar) {
     var bc = topbar.querySelector('.breadcrumb');
     if (bc) bc.innerHTML = 'PedeIA Hotelaria <span>/</span> acomodações';
     main.innerHTML = '';
     main.appendChild(topbar);
     main.appendChild(buildStaysAdminDOM());
-  } else if (state.view === 'orders' && main) {
+    return;
+  }
+
+  // 3. Adapta Central de Reservas (tira Balcão/Delivery e troca "Em producao" por "Locações aceitas")
+  if (state.view === 'orders' && main) {
+    var bcOrders = main.querySelector('.breadcrumb');
+    if (bcOrders) bcOrders.innerHTML = 'PedeIA Hotelaria <span>/</span> reservas';
+
+    var introEyebrow = main.querySelector('.page-intro .eyebrow');
+    if (introEyebrow) introEyebrow.textContent = 'RESERVAS EM TEMPO REAL';
     var h1 = main.querySelector('.page-intro h1');
     if (h1) h1.textContent = 'Central de Reservas';
+    var introCopy = main.querySelector('.page-intro .intro-copy');
+    if (introCopy) introCopy.textContent = 'Confirme solicitações, acompanhe hospedagens em andamento e finalize check-outs.';
+
+    var searchInput = main.querySelector('[data-order-search]');
+    if (searchInput) searchInput.placeholder = 'Hóspede ou número da reserva';
+
+    // Oculta filtros de Delivery/Retirada e caixa de tempo de preparo de comida
+    var filterPills = main.querySelector('.filter-pills');
+    if (filterPills) filterPills.style.display = 'none';
+    var orderConfig = main.querySelector('.order-config-panel');
+    if (orderConfig) orderConfig.style.display = 'none';
+
+    // Renomeia as 3 colunas do quadro de reservas
+    var colIncoming = main.querySelector('.incoming-column header strong');
+    if (colIncoming) colIncoming.textContent = 'Solicitações';
+    var colProducing = main.querySelector('.producing-column header strong');
+    if (colProducing) colProducing.textContent = 'Locações aceitas';
+    var colDelivery = main.querySelector('.delivery-column header strong');
+    if (colDelivery) colDelivery.textContent = 'Check-out / Concluídas';
+
+    // Troca frases vazias de restaurante por frases de hotelaria
+    main.querySelectorAll('.empty-panel').forEach(function (box) {
+      var title = box.querySelector('strong');
+      var sub = box.querySelector('small');
+      if (!title) return;
+      if (title.textContent.indexOf('aguardando') !== -1) {
+        title.textContent = 'Nenhuma solicitação pendente';
+        if (sub) sub.textContent = 'Novas reservas de hóspedes aparecem aqui.';
+      } else if (title.textContent.indexOf('Cozinha') !== -1) {
+        title.textContent = 'Nenhuma locação ativa no momento';
+        if (sub) sub.textContent = 'Aceite uma solicitação para confirmar a hospedagem.';
+      } else if (title.textContent.indexOf('entregas') !== -1) {
+        title.textContent = 'Nenhum check-out recente';
+        if (sub) sub.textContent = 'Aqui ficam as estadias finalizadas.';
+      }
+    });
+  }
+
+  // 4. Adapta Relatórios Financeiros para vocabulário de Hotelaria
+  if (state.view === 'reports' && main) {
+    var bcRep = main.querySelector('.breadcrumb');
+    if (bcRep) bcRep.innerHTML = 'PedeIA Hotelaria <span>/</span> relatórios';
+
+    var repEyebrow = main.querySelector('.report-intro .eyebrow');
+    if (repEyebrow) repEyebrow.textContent = 'DESEMPENHO DA PROPRIEDADE';
+    var repH1 = main.querySelector('.report-intro h1');
+    if (repH1) repH1.textContent = 'Relatórios de Hospedagem';
+    var repCopy = main.querySelector('.report-intro .intro-copy');
+    if (repCopy) repCopy.textContent = 'Acompanhe o faturamento de diárias, taxa de ocupação e desempenho por acomodação.';
+
+    // Renomeia abas superiores dos relatórios
+    main.querySelectorAll('[data-report-tab]').forEach(function (tabBtn) {
+      var t = tabBtn.getAttribute('data-report-tab');
+      var span = tabBtn.querySelector('span');
+      if (!span) return;
+      if (t === 'sales') span.textContent = 'Diárias & Receita';
+      if (t === 'products') span.textContent = 'Acomodações';
+      if (t === 'operations') span.textContent = 'Ocupação';
+    });
+
+    // Renomeia os 6 KPIs (cards de indicadores)
+    main.querySelectorAll('.report-kpi small').forEach(function (lbl) {
+      var txt = lbl.textContent.trim();
+      if (txt === 'Pedidos') lbl.textContent = 'Reservas';
+      if (txt === 'Ticket médio') lbl.textContent = 'Diária média (ADR)';
+      if (txt === 'Itens vendidos') lbl.textContent = 'Diárias reservadas';
+      if (txt === 'Cancelamentos') lbl.textContent = 'Cancelamentos';
+    });
+
+    // Ajusta subtítulos dos gráficos e rankings
+    main.querySelectorAll('.report-card-head h2, .report-card-head small').forEach(function (el) {
+      var s = el.textContent;
+      if (s.indexOf('evolução das vendas') !== -1) el.textContent = 'Veja a evolução da receita de hospedagens no período selecionado.';
+      if (s === 'Produtos mais vendidos') el.textContent = 'Acomodações mais reservadas';
+      if (s.indexOf('maior volume e faturamento') !== -1) el.textContent = 'Quartos e imóveis com maior ocupação e receita.';
+      if (s === 'Indicadores de produto') el.textContent = 'Indicadores de acomodações';
+      if (s === 'Pedidos por horário') el.textContent = 'Reservas por horário';
+    });
+
+    // Oculta filtros exclusivos de delivery nos relatórios (Recebimento e Entregador)
+    ['[data-report-delivery]', '[data-report-courier]'].forEach(function (sel) {
+      var label = main.querySelector(sel) ? main.querySelector(sel).closest('label') : null;
+      if (label) label.style.display = 'none';
+    });
   }
 };
-
 function buildStaysAdminDOM() {
   var stays = state.products || [];
   var activeCount = stays.filter(function (s) { return s.available !== false; }).length;
