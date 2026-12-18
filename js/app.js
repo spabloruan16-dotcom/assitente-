@@ -4123,3 +4123,22 @@ hEl('p', { text: 'Diária: ' + money(stay.price) + ' · Capacidade: até ' + Num
 ]));
 modal.appendChild(form);
 }
+/* Injeta opção Hotelaria nos formulários de cadastro e corrige campo nome */
+(function () {
+  function patchShopTypeForms() {
+    document.querySelectorAll('select[name="shopType"]').forEach(function (sel) {
+      if (!Array.from(sel.options).some(function (o) { return o.value.indexOf('Hotelaria') !== -1; })) {
+        var opt = document.createElement('option');
+        opt.value = 'Hotelaria / Hospedagem';
+        opt.textContent = 'Hotelaria / Hospedagem';
+        sel.appendChild(opt);
+      }
+    });
+    document.querySelectorAll('#register-form input[name="nome"], #shop-setup-form input[name="nome"]').forEach(function (inp) {
+      inp.name = 'name';
+    });
+  }
+  var obs = new MutationObserver(patchShopTypeForms);
+  obs.observe(document.body, { childList: true, subtree: true });
+  patchShopTypeForms();
+})();
