@@ -2742,3 +2742,7 @@ html, body, #app, .shell {
   padding: 28px !important;
   box-shadow: 0 24px 48px rgba(15, 23, 42, 0.22) !important;
 }
+/* Remove o bloco "Encerrar conta e excluir dados" de todas as abas */
+.data-deletion-panel {
+  display: none !important;
+}
